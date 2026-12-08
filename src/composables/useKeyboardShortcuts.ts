@@ -13,6 +13,7 @@ export interface ShortcutItem {
 export interface ShortcutHint {
   keys: string
   label: string
+  action?: () => void
 }
 
 const FORBIDDEN_KEYS = new Set(['F5', 'F11', 'F12'])
@@ -59,6 +60,16 @@ export function useKeyboardShortcuts(
 
       // Aturan AGENTS.md: Delete tidak boleh menghapus data saat kursor ada di dalam input.
       if (eventKey === 'Delete' && inInput) continue
+
+      // Biarkan tombol, link, dan checkbox menangani Enter secara native.
+      if (
+        eventKey === 'Enter' &&
+        (event.target instanceof HTMLButtonElement ||
+          event.target instanceof HTMLAnchorElement ||
+          (event.target instanceof HTMLInputElement && event.target.type === 'checkbox'))
+      ) {
+        continue
+      }
 
       // Shortcut non-modifier (selain Esc / F-keys) tidak dijalankan saat mengetik di input kecuali diizinkan.
       if (inInput && !item.allowInInput && !item.alt && !item.ctrl && !eventKey.startsWith('F') && eventKey !== 'Escape') {

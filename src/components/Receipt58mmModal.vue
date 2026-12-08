@@ -1,0 +1,155 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import BaseModal from '@/components/BaseModal.vue'
+import type { ReceiptData } from '@/types/sale'
+
+const props = defineProps<{
+  modelValue: boolean
+  receipt: ReceiptData | null
+}>()
+
+const emit = defineEmits<{
+  'update:modelValue': [value: boolean]
+}>()
+
+const isOpen = computed({
+  get: () => props.modelValue,
+  set: (val: boolean) => emit('update:modelValue', val),
+})
+
+function formatNumber(value: number): string {
+  return new Intl.NumberFormat('id-ID', {
+    maximumFractionDigits: 0,
+  }).format(value)
+}
+
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString('id-ID', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+  })
+}
+
+function handlePrint() {
+  window.print()
+}
+</script>
+
+<template>
+  <BaseModal v-model="isOpen" title="Struk 58mm" max-width="max-w-xs">
+    <div v-if="receipt" class="space-y-4">
+      <div class="mx-auto w-[58mm] rounded border border-slate-300 bg-white p-2 font-mono text-[11px] leading-tight text-black">
+        <div class="text-center">
+          <div class="text-xs font-bold">KASIR WARUNG</div>
+          <div class="text-[10px]">{{ receipt.number }}</div>
+          <div class="text-[10px]">{{ formatDateTime(receipt.createdAt) }}</div>
+          <div
+            v-if="receipt.status === 'void'"
+            class="mt-1 border border-black py-0.5 text-[10px] font-bold"
+          >
+            *** TRANSAKSI BATAL ***
+          </div>
+        </div>
+
+        <div class="my-1.5 border-t border-dashed border-black" />
+
+        <div class="space-y-1">
+          <div v-for="(item, idx) in receipt.items" :key="idx">
+            <div class="font-semibold">{{ item.name }}</div>
+            <div class="flex justify-between">
+              <span>{{ item.qty }} {{ item.unit }} x {{ formatNumber(item.price) }}</span>
+              <span>{{ formatNumber(item.subtotal) }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="my-1.5 border-t border-dashed border-black" />
+
+        <div class="space-y-0.5">
+          <div class="flex justify-between font-bold">
+            <span>TOTAL</span>
+            <span>{{ formatNumber(receipt.total) }}</span>
+          </div>
+          <div class="flex justify-between">
+            <span>BAYAR</span>
+            <span>{{ formatNumber(receipt.paid) }}</span>
+          </div>
+          <div class="flex justify-between">
+            <span>KEMBALI</span>
+            <span>{{ formatNumber(receipt.change) }}</span>
+          </div>
+        </div>
+
+        <div class="my-1.5 border-t border-dashed border-black" />
+        <div class="text-center text-[10px]">Terima kasih sudah berbelanja</div>
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button
+          type="button"
+          class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+          @click="isOpen = false"
+        >
+          Tutup (Esc)
+        </button>
+        <button
+          type="button"
+          data-autofocus
+          class="rounded-md bg-blue-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-700"
+          @click="handlePrint"
+        >
+          Cetak (Enter)
+        </button>
+      </div>
+    </div>
+
+    <Teleport to="body">
+      <div v-if="isOpen && receipt" id="receipt-print-area">
+        <div style="text-align: center">
+          <div style="font-weight: bold; font-size: 13px">KASIR WARUNG</div>
+          <div>{{ receipt.number }}</div>
+          <div>{{ formatDateTime(receipt.createdAt) }}</div>
+          <div
+            v-if="receipt.status === 'void'"
+            style="margin-top: 4px; border: 1px solid #000; padding: 2px; font-weight: bold"
+          >
+            *** TRANSAKSI BATAL ***
+          </div>
+        </div>
+
+        <div style="border-top: 1px dashed #000; margin: 6px 0" />
+
+        <div>
+          <div v-for="(item, idx) in receipt.items" :key="idx" style="margin-bottom: 4px">
+            <div style="font-weight: bold">{{ item.name }}</div>
+            <div style="display: flex; justify-content: space-between">
+              <span>{{ item.qty }} {{ item.unit }} x {{ formatNumber(item.price) }}</span>
+              <span>{{ formatNumber(item.subtotal) }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="border-top: 1px dashed #000; margin: 6px 0" />
+
+        <div>
+          <div style="display: flex; justify-content: space-between; font-weight: bold">
+            <span>TOTAL</span>
+            <span>{{ formatNumber(receipt.total) }}</span>
+          </div>
+          <div style="display: flex; justify-content: space-between">
+            <span>BAYAR</span>
+            <span>{{ formatNumber(receipt.paid) }}</span>
+          </div>
+          <div style="display: flex; justify-content: space-between">
+            <span>KEMBALI</span>
+            <span>{{ formatNumber(receipt.change) }}</span>
+          </div>
+        </div>
+
+        <div style="border-top: 1px dashed #000; margin: 6px 0" />
+        <div style="text-align: center">Terima kasih sudah berbelanja</div>
+      </div>
+    </Teleport>
+  </BaseModal>
+</template>
+

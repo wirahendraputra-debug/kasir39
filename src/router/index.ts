@@ -1,6 +1,15 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '@/views/HomeView.vue'
+import CashierView from '@/views/CashierView.vue'
 import LoginView from '@/views/LoginView.vue'
+import CategoriesView from '@/views/CategoriesView.vue'
+import ProductsView from '@/views/ProductsView.vue'
+import UnitsView from '@/views/UnitsView.vue'
+import SuppliersView from '@/views/SuppliersView.vue'
+import PurchasesView from '@/views/PurchasesView.vue'
+import StockView from '@/views/StockView.vue'
+import SalesHistoryView from '@/views/SalesHistoryView.vue'
+import ReportsView from '@/views/ReportsView.vue'
 import PlaceholderView from '@/views/PlaceholderView.vue'
 import { useAuthStore } from '@/stores/auth'
 
@@ -16,44 +25,56 @@ const router = createRouter({
     {
       path: '/',
       name: 'kasir',
-      component: HomeView,
+      component: CashierView,
       meta: { title: 'Kasir' },
     },
     {
       path: '/kategori',
       name: 'kategori',
-      component: PlaceholderView,
+      component: CategoriesView,
       meta: { title: 'Kategori' },
     },
     {
       path: '/produk',
       name: 'produk',
-      component: PlaceholderView,
+      component: ProductsView,
       meta: { title: 'Produk' },
+    },
+    {
+      path: '/satuan',
+      name: 'satuan',
+      component: UnitsView,
+      meta: { title: 'Satuan' },
     },
     {
       path: '/supplier',
       name: 'supplier',
-      component: PlaceholderView,
+      component: SuppliersView,
       meta: { title: 'Supplier' },
     },
     {
       path: '/barang-masuk',
       name: 'barang-masuk',
-      component: PlaceholderView,
+      component: PurchasesView,
       meta: { title: 'Barang Masuk' },
     },
     {
       path: '/stok',
       name: 'stok',
-      component: PlaceholderView,
+      component: StockView,
       meta: { title: 'Stok' },
     },
     {
       path: '/laporan',
       name: 'laporan',
-      component: PlaceholderView,
+      component: ReportsView,
       meta: { title: 'Laporan' },
+    },
+    {
+      path: '/riwayat',
+      name: 'riwayat',
+      component: SalesHistoryView,
+      meta: { title: 'Riwayat Transaksi' },
     },
   ],
 })

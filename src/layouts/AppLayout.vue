@@ -16,10 +16,12 @@ const menuItems: MenuItem[] = [
   { to: '/', label: 'Kasir', shortcutKey: '1' },
   { to: '/kategori', label: 'Kategori', shortcutKey: '2' },
   { to: '/produk', label: 'Produk', shortcutKey: '3' },
-  { to: '/supplier', label: 'Supplier', shortcutKey: '4' },
-  { to: '/barang-masuk', label: 'Barang Masuk', shortcutKey: '5' },
-  { to: '/stok', label: 'Stok', shortcutKey: '6' },
-  { to: '/laporan', label: 'Laporan', shortcutKey: '7' },
+  { to: '/satuan', label: 'Satuan', shortcutKey: '4' },
+  { to: '/supplier', label: 'Supplier', shortcutKey: '5' },
+  { to: '/barang-masuk', label: 'Barang Masuk', shortcutKey: '6' },
+  { to: '/stok', label: 'Stok', shortcutKey: '7' },
+  { to: '/laporan', label: 'Laporan', shortcutKey: '8' },
+  { to: '/riwayat', label: 'Riwayat', shortcutKey: '9' },
 ]
 
 const route = useRoute()
