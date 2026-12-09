@@ -32,12 +32,20 @@ function formatDateTime(iso: string): string {
 
 function handlePrint() {
   window.print()
+  isOpen.value = false
 }
 </script>
 
 <template>
-  <BaseModal v-model="isOpen" title="Struk 58mm" max-width="max-w-xs">
-    <div v-if="receipt" class="space-y-4">
+  <BaseModal v-model="isOpen" title="Cetak Struk 58mm?" max-width="max-w-xs">
+    <div v-if="receipt" class="space-y-3">
+      <div class="rounded-md bg-emerald-50 px-3 py-2 text-center text-xs text-emerald-900">
+        <div>Kembalian:</div>
+        <div class="text-lg font-extrabold text-emerald-700">
+          Rp {{ formatNumber(receipt.change) }}
+        </div>
+      </div>
+
       <div class="mx-auto w-[58mm] rounded border border-slate-300 bg-white p-2 font-mono text-[11px] leading-tight text-black">
         <div class="text-center">
           <div class="text-xs font-bold">KASIR WARUNG</div>
@@ -90,7 +98,7 @@ function handlePrint() {
           class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
           @click="isOpen = false"
         >
-          Tutup (Esc)
+          Tidak (Esc)
         </button>
         <button
           type="button"
@@ -98,7 +106,7 @@ function handlePrint() {
           class="rounded-md bg-blue-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-700"
           @click="handlePrint"
         >
-          Cetak (Enter)
+          Ya, Cetak (Enter)
         </button>
       </div>
     </div>

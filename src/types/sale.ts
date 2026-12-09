@@ -26,6 +26,17 @@ export interface SaleItemRecord {
   products?: { code: string; name: string; unit: string } | null
 }
 
+export interface CashierSession {
+  id: string
+  user_id: string
+  transaction_date: string
+  opening_cash: number
+  closing_cash: number | null
+  status: 'open' | 'closed'
+  opened_at: string
+  closed_at: string | null
+}
+
 export interface SaleRecord {
   id: string
   number: string

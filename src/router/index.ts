@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '@/views/HomeView.vue'
 import CashierView from '@/views/CashierView.vue'
 import LoginView from '@/views/LoginView.vue'
+import SelectRoleView from '@/views/SelectRoleView.vue'
 import CategoriesView from '@/views/CategoriesView.vue'
 import ProductsView from '@/views/ProductsView.vue'
 import UnitsView from '@/views/UnitsView.vue'
@@ -10,6 +11,7 @@ import PurchasesView from '@/views/PurchasesView.vue'
 import StockView from '@/views/StockView.vue'
 import SalesHistoryView from '@/views/SalesHistoryView.vue'
 import ReportsView from '@/views/ReportsView.vue'
+import RolesView from '@/views/RolesView.vue'
 import PlaceholderView from '@/views/PlaceholderView.vue'
 import { useAuthStore } from '@/stores/auth'
 
@@ -21,6 +23,12 @@ const router = createRouter({
       name: 'login',
       component: LoginView,
       meta: { title: 'Masuk', public: true, hideLayout: true },
+    },
+    {
+      path: '/pilih-role',
+      name: 'pilih-role',
+      component: SelectRoleView,
+      meta: { title: 'Pilih Role', hideLayout: true },
     },
     {
       path: '/',
@@ -76,6 +84,12 @@ const router = createRouter({
       component: SalesHistoryView,
       meta: { title: 'Riwayat Transaksi' },
     },
+    {
+      path: '/role-akses',
+      name: 'role-akses',
+      component: RolesView,
+      meta: { title: 'Role & Akses' },
+    },
   ],
 })
 
@@ -92,7 +106,20 @@ router.beforeEach(async (to) => {
   }
 
   if (to.name === 'login' && authStore.isAuthenticated) {
-    return { name: 'kasir' }
+    return authStore.hasRole ? authStore.getDefaultRoute() : { name: 'pilih-role' }
+  }
+
+  if (!isPublic && authStore.isAuthenticated && to.name !== 'pilih-role' && !authStore.hasRole) {
+    return { name: 'pilih-role' }
+  }
+
+  if (
+    !isPublic &&
+    authStore.hasRole &&
+    to.name !== 'pilih-role' &&
+    !authStore.hasAccess(to.path)
+  ) {
+    return authStore.getDefaultRoute()
   }
 
   return true

@@ -3,6 +3,29 @@ import { defineStore } from 'pinia'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 
+export interface ActiveRole {
+  id: string
+  name: string
+  role_type: 'admin' | 'cashier'
+  allowed_menus: string[]
+}
+
+const ROLE_STORAGE_KEY = 'kasir_active_role'
+
+function loadStoredRole(): ActiveRole | null {
+  try {
+    const raw = localStorage.getItem(ROLE_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as ActiveRole
+    if (!parsed?.id || !parsed?.name || !Array.isArray(parsed?.allowed_menus)) {
+      return null
+    }
+    return parsed
+  } catch {
+    return null
+  }
+}
+
 function translateAuthError(message: string): string {
   const lower = message.toLowerCase()
   if (lower.includes('invalid login credentials')) {
@@ -22,6 +45,7 @@ function translateAuthError(message: string): string {
 
 export const useAuthStore = defineStore('auth', () => {
   const session = ref<Session | null>(null)
+  const activeRole = ref<ActiveRole | null>(loadStoredRole())
   const initialized = ref(false)
   const loading = ref(false)
   const errorMessage = ref('')
@@ -30,6 +54,32 @@ export const useAuthStore = defineStore('auth', () => {
 
   const user = computed(() => session.value?.user ?? null)
   const isAuthenticated = computed(() => Boolean(session.value))
+  const hasRole = computed(() => Boolean(activeRole.value))
+
+  function setActiveRole(role: ActiveRole | null) {
+    activeRole.value = role
+    try {
+      if (role) {
+        localStorage.setItem(ROLE_STORAGE_KEY, JSON.stringify(role))
+      } else {
+        localStorage.removeItem(ROLE_STORAGE_KEY)
+      }
+    } catch {
+      // Abaikan jika storage tidak tersedia
+    }
+  }
+
+  function hasAccess(path: string): boolean {
+    if (!activeRole.value) return false
+    if (activeRole.value.role_type === 'admin') return true
+    return activeRole.value.allowed_menus.includes(path)
+  }
+
+  function getDefaultRoute(): string {
+    if (!activeRole.value) return '/pilih-role'
+    if (activeRole.value.role_type === 'admin') return '/'
+    return activeRole.value.allowed_menus[0] ?? '/'
+  }
 
   async function init(): Promise<void> {
     if (initialized.value) return
@@ -39,12 +89,18 @@ export const useAuthStore = defineStore('auth', () => {
       try {
         const { data } = await supabase.auth.getSession()
         session.value = data.session
+        if (!data.session) {
+          setActiveRole(null)
+        }
       } finally {
         initialized.value = true
       }
 
       supabase.auth.onAuthStateChange((_event, nextSession) => {
         session.value = nextSession
+        if (!nextSession) {
+          setActiveRole(null)
+        }
       })
     })()
 
@@ -73,6 +129,7 @@ export const useAuthStore = defineStore('auth', () => {
       }
 
       session.value = data.session
+      setActiveRole(null)
       return true
     } catch {
       errorMessage.value = 'Gagal terhubung ke server. Periksa koneksi internet Anda.'
@@ -87,6 +144,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       await supabase.auth.signOut()
       session.value = null
+      setActiveRole(null)
     } finally {
       loading.value = false
     }
@@ -95,13 +153,17 @@ export const useAuthStore = defineStore('auth', () => {
   return {
     session,
     user,
+    activeRole,
     isAuthenticated,
+    hasRole,
     initialized,
     loading,
     errorMessage,
     init,
     signIn,
     signOut,
+    setActiveRole,
+    hasAccess,
+    getDefaultRoute,
   }
 })
-

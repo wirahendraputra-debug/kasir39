@@ -22,12 +22,17 @@ const menuItems: MenuItem[] = [
   { to: '/stok', label: 'Stok', shortcutKey: '7' },
   { to: '/laporan', label: 'Laporan', shortcutKey: '8' },
   { to: '/riwayat', label: 'Riwayat', shortcutKey: '9' },
+  { to: '/role-akses', label: 'Role & Akses', shortcutKey: '0' },
 ]
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const { isOnline } = useOnlineStatus()
+
+const visibleMenuItems = computed(() =>
+  menuItems.filter((item) => authStore.hasAccess(item.to))
+)
 
 const menuRefs = ref<HTMLAnchorElement[]>([])
 const mainRef = ref<HTMLElement | null>(null)
@@ -58,14 +63,20 @@ function focusMenuAt(index: number) {
 }
 
 function focusActiveMenu() {
-  const activeIndex = menuItems.findIndex((item) => item.to === route.path)
+  const activeIndex = visibleMenuItems.value.findIndex((item) => item.to === route.path)
   focusMenuAt(activeIndex >= 0 ? activeIndex : 0)
 }
 
 async function navigateTo(to: string) {
+  if (!authStore.hasAccess(to)) return
   await router.push(to)
   await nextTick()
   mainRef.value?.focus()
+}
+
+async function handleSwitchRole() {
+  authStore.setActiveRole(null)
+  await router.replace('/pilih-role')
 }
 
 async function handleLogout() {
@@ -147,7 +158,7 @@ const displayHints = computed(() =>
 
         <nav class="flex-1 space-y-1 overflow-y-auto p-2">
           <router-link
-            v-for="(item, index) in menuItems"
+            v-for="(item, index) in visibleMenuItems"
             :key="item.to"
             :ref="(el) => setMenuRef(el, index)"
             :to="item.to"
@@ -167,17 +178,34 @@ const displayHints = computed(() =>
         </nav>
 
         <div class="border-t border-slate-700 p-3">
-          <p class="truncate text-xs text-slate-300" :title="authStore.user?.email ?? ''">
-            {{ authStore.user?.email ?? 'Kasir' }}
-          </p>
-          <button
-            type="button"
-            :disabled="authStore.loading"
-            class="mt-2 w-full rounded-md border border-slate-600 bg-slate-700 px-3 py-1.5 text-left text-xs font-medium text-slate-100 hover:bg-slate-600 disabled:opacity-60"
-            @click="handleLogout"
-          >
-            Keluar
-          </button>
+          <div class="flex items-center justify-between gap-2">
+            <p class="truncate text-xs text-slate-300" :title="authStore.user?.email ?? ''">
+              {{ authStore.user?.email ?? 'Kasir' }}
+            </p>
+            <span
+              v-if="authStore.activeRole"
+              class="shrink-0 rounded bg-blue-900/70 px-1.5 py-0.5 text-[10px] font-semibold text-blue-200"
+            >
+              {{ authStore.activeRole.name }}
+            </span>
+          </div>
+          <div class="mt-2 flex gap-1.5">
+            <button
+              type="button"
+              class="flex-1 rounded-md border border-slate-600 bg-slate-700 px-2.5 py-1.5 text-center text-xs font-medium text-slate-100 hover:bg-slate-600"
+              @click="handleSwitchRole"
+            >
+              Ganti Role
+            </button>
+            <button
+              type="button"
+              :disabled="authStore.loading"
+              class="flex-1 rounded-md border border-slate-600 bg-slate-700 px-2.5 py-1.5 text-center text-xs font-medium text-slate-100 hover:bg-slate-600 disabled:opacity-60"
+              @click="handleLogout"
+            >
+              Keluar
+            </button>
+          </div>
         </div>
       </aside>
 
