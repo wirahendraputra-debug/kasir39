@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
+import { useToast } from '@/composables/useToast'
 import { supabase } from '@/lib/supabase'
 import { downloadCsvFile } from '@/utils/csv'
 import { fetchAllPages } from '@/utils/supabasePagination'
@@ -101,6 +102,28 @@ const exportingTable = ref('')
 const exportingAll = ref(false)
 const backupStatus = ref('')
 const backupError = ref('')
+const { showToast } = useToast()
+
+watch(reportError, (msg) => {
+  if (msg) {
+    showToast(msg, 'error')
+    reportError.value = ''
+  }
+})
+
+watch(backupError, (msg) => {
+  if (msg) {
+    showToast(msg, 'error')
+    backupError.value = ''
+  }
+})
+
+watch(backupStatus, (msg) => {
+  if (msg) {
+    showToast(msg, 'success')
+    backupStatus.value = ''
+  }
+})
 
 function formatCurrency(value: number): string {
   return new Intl.NumberFormat('id-ID', {
@@ -425,14 +448,6 @@ onMounted(() => {
       </div>
     </div>
 
-    <div
-      v-if="reportError"
-      role="alert"
-      class="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
-    >
-      {{ reportError }}
-    </div>
-
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <div class="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
         <div class="text-xs font-medium text-slate-500">Jumlah Transaksi</div>
@@ -542,22 +557,6 @@ onMounted(() => {
         >
           {{ exportingAll ? 'Mengunduh Semua...' : 'Backup Semua Tabel (.csv)' }}
         </button>
-      </div>
-
-      <div
-        v-if="backupStatus"
-        role="status"
-        class="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800"
-      >
-        {{ backupStatus }}
-      </div>
-
-      <div
-        v-if="backupError"
-        role="alert"
-        class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
-      >
-        {{ backupError }}
       </div>
 
       <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">

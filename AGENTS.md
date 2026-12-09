@@ -7,6 +7,9 @@ Sistem kasir untuk warung kecil, pengganti program FoxPro lama. Detail tahapan a
 - Teks di aplikasi (UI, pesan error) Bahasa Indonesia.
 - Nama variabel, tabel, dan kolom dalam Bahasa Inggris.
 
+## Notifikasi UI
+- Setiap notifikasi error maupun sukses harus ditampilkan sebagai pop-up (toast) di pojok kanan atas lewat `useToast`, bukan banner inline yang menggeser tata letak UI.
+
 ## Stack
 - Vue 3 (`<script setup>`) + Vite + TypeScript
 - Vue Router, Pinia

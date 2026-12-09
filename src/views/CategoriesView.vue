@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import BaseModal from '@/components/BaseModal.vue'
 import DataTable, { type TableColumn } from '@/components/DataTable.vue'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
+import { useToast } from '@/composables/useToast'
 import { supabase } from '@/lib/supabase'
 import type { Category } from '@/types/category'
 
@@ -14,6 +15,14 @@ const columns: TableColumn[] = [
 const categories = ref<Category[]>([])
 const loading = ref(false)
 const pageError = ref('')
+const { showToast } = useToast()
+
+watch(pageError, (msg) => {
+  if (msg) {
+    showToast(msg, 'error')
+    pageError.value = ''
+  }
+})
 const searchQuery = ref('')
 const showInactive = ref(false)
 const selectedIndex = ref(0)
@@ -280,14 +289,6 @@ onMounted(async () => {
       >
         + Tambah Kategori (F2)
       </button>
-    </div>
-
-    <div
-      v-if="pageError"
-      role="alert"
-      class="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
-    >
-      {{ pageError }}
     </div>
 
     <div class="flex flex-wrap items-center justify-between gap-3">

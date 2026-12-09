@@ -4,6 +4,7 @@ import BaseModal from '@/components/BaseModal.vue'
 import DataTable, { type TableColumn } from '@/components/DataTable.vue'
 import Receipt58mmModal from '@/components/Receipt58mmModal.vue'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
+import { useToast } from '@/composables/useToast'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
 import type { ReceiptData, SaleRecord } from '@/types/sale'
@@ -20,6 +21,14 @@ const columns: TableColumn[] = [
 const sales = ref<SaleRecord[]>([])
 const loading = ref(false)
 const pageError = ref('')
+const { showToast } = useToast()
+
+watch(pageError, (msg) => {
+  if (msg) {
+    showToast(msg, 'error')
+    pageError.value = ''
+  }
+})
 const searchQuery = ref('')
 const selectedIndex = ref(0)
 const searchInput = ref<HTMLInputElement | null>(null)
@@ -284,14 +293,6 @@ onMounted(async () => {
       <p class="text-xs text-slate-600">
         Cetak ulang struk 58mm atau batalkan transaksi (stok akan dikembalikan otomatis).
       </p>
-    </div>
-
-    <div
-      v-if="pageError"
-      role="alert"
-      class="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
-    >
-      {{ pageError }}
     </div>
 
     <div class="w-full max-w-sm">

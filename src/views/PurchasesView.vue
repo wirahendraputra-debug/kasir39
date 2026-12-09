@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import BaseModal from '@/components/BaseModal.vue'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
+import { useToast } from '@/composables/useToast'
 import { supabase } from '@/lib/supabase'
 import { parseOnlyQtyCommand, parseQtyAndKeyword } from '@/utils/qtyPrefix'
 import type { Purchase, Supplier } from '@/types/logistics'
@@ -38,6 +39,21 @@ const draftItems = ref<DraftItem[]>([])
 const saving = ref(false)
 const formError = ref('')
 const successMessage = ref('')
+const { showToast } = useToast()
+
+watch(formError, (msg) => {
+  if (msg) {
+    showToast(msg, 'error')
+    formError.value = ''
+  }
+})
+
+watch(successMessage, (msg) => {
+  if (msg) {
+    showToast(msg, 'success')
+    successMessage.value = ''
+  }
+})
 
 // Pencarian produk
 const productQuery = ref('')
@@ -46,7 +62,11 @@ const searchResults = ref<Product[]>([])
 const searchSelectedIndex = ref(0)
 const searching = ref(false)
 const productSearchInput = ref<HTMLInputElement | null>(null)
+const supplierSelect = ref<HTMLSelectElement | null>(null)
+const dateInput = ref<HTMLInputElement | null>(null)
+const noteInput = ref<HTMLInputElement | null>(null)
 const selectedDraftIndex = ref(-1)
+const draftRowRefs = ref<HTMLTableRowElement[]>([])
 const unitRefs = ref<HTMLSelectElement[]>([])
 const qtyRefs = ref<HTMLInputElement[]>([])
 const priceRefs = ref<HTMLInputElement[]>([])
@@ -67,6 +87,18 @@ function formatCurrency(value: number): string {
     maximumFractionDigits: 0,
   }).format(value)
 }
+
+function setDraftRowRef(el: unknown, index: number) {
+  if (el instanceof HTMLTableRowElement) {
+    draftRowRefs.value[index] = el
+  }
+}
+
+watch(selectedDraftIndex, async (idx) => {
+  if (idx < 0 || idx >= draftItems.value.length) return
+  await nextTick()
+  draftRowRefs.value[idx]?.scrollIntoView({ block: 'nearest' })
+})
 
 function setUnitRef(el: unknown, index: number) {
   if (el instanceof HTMLSelectElement) {
@@ -398,6 +430,15 @@ function openDetail(purchase: Purchase) {
 useKeyboardShortcuts(
   [
     {
+      key: 'F6',
+      label: 'Info Nota',
+      handler: () => {
+        if (!detailModalOpen.value) {
+          supplierSelect.value?.focus()
+        }
+      },
+    },
+    {
       key: 'F4',
       label: 'Cari Produk',
       handler: () => {
@@ -466,6 +507,7 @@ useKeyboardShortcuts(
     },
   ],
   [
+    { keys: 'F6', label: 'Supplier/Tgl/Catatan', action: () => supplierSelect.value?.focus() },
     { keys: 'F4', label: 'Cari Produk', action: () => productSearchInput.value?.focus() },
     { keys: '↑ / ↓', label: 'Pilih Baris' },
     {
@@ -504,32 +546,18 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div
-      v-if="formError"
-      role="alert"
-      class="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
-    >
-      {{ formError }}
-    </div>
-
-    <div
-      v-if="successMessage"
-      role="status"
-      class="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800"
-    >
-      {{ successMessage }}
-    </div>
-
     <div class="space-y-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div>
           <label for="nota-supplier" class="block text-xs font-medium text-slate-700">
-            Supplier (Opsional)
+            Supplier (Opsional — F6)
           </label>
           <select
             id="nota-supplier"
+            ref="supplierSelect"
             v-model="supplierId"
             class="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+            @keydown.enter.prevent="dateInput?.focus()"
           >
             <option value="">-- Tanpa Supplier --</option>
             <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ s.name }}</option>
@@ -542,9 +570,11 @@ onUnmounted(() => {
           </label>
           <input
             id="nota-tanggal"
+            ref="dateInput"
             v-model="purchaseDate"
             type="date"
             class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
+            @keydown.enter.prevent="noteInput?.focus()"
           />
         </div>
 
@@ -554,10 +584,12 @@ onUnmounted(() => {
           </label>
           <input
             id="nota-catatan"
+            ref="noteInput"
             v-model="note"
             type="text"
             placeholder="Contoh: Nota kulakan pagi"
             class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
+            @keydown.enter.prevent="productSearchInput?.focus()"
           />
         </div>
       </div>
@@ -645,6 +677,7 @@ onUnmounted(() => {
             <tr
               v-for="(item, idx) in draftItems"
               :key="item.productId"
+              :ref="(el) => setDraftRowRef(el, idx)"
               :class="
                 idx === selectedDraftIndex
                   ? 'bg-blue-50 ring-1 ring-inset ring-blue-500'

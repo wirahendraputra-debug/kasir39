@@ -4,6 +4,7 @@ import BaseModal from '@/components/BaseModal.vue'
 import DataTable, { type TableColumn } from '@/components/DataTable.vue'
 import ImportProductsModal from '@/components/ImportProductsModal.vue'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
+import { useToast } from '@/composables/useToast'
 import { supabase } from '@/lib/supabase'
 import type { Category } from '@/types/category'
 import type { Product } from '@/types/product'
@@ -29,6 +30,14 @@ const totalCount = ref(0)
 const currentPage = ref(1)
 const loading = ref(false)
 const pageError = ref('')
+const { showToast } = useToast()
+
+watch(pageError, (msg) => {
+  if (msg) {
+    showToast(msg, 'error')
+    pageError.value = ''
+  }
+})
 
 const searchQuery = ref('')
 const selectedCategoryId = ref('')
@@ -592,14 +601,6 @@ onUnmounted(() => {
           + Tambah Produk (F2)
         </button>
       </div>
-    </div>
-
-    <div
-      v-if="pageError"
-      role="alert"
-      class="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
-    >
-      {{ pageError }}
     </div>
 
     <div class="flex flex-wrap items-center justify-between gap-3">
