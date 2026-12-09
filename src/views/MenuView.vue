@@ -98,6 +98,14 @@ const ALL_MENUS: MenuCard[] = [
     accent: 'bg-slate-200 text-slate-700',
   },
   {
+    to: '/profil-outlet',
+    label: 'Profil Outlet',
+    description: 'Nama warung, alamat, telp & logo',
+    shortcutKey: 'P',
+    icon: 'store',
+    accent: 'bg-emerald-100 text-emerald-700',
+  },
+  {
     to: '/versi',
     label: 'Versi & Update',
     description: 'Cek versi & muat ulang terbaru',
@@ -449,6 +457,21 @@ onMounted(() => {
                 d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"
               />
             </svg>
+            <!-- Store / Profil Outlet -->
+            <svg
+              v-else-if="item.icon === 'store'"
+              class="h-6 w-6"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M3 9l1-5h16l1 5M4 9h16v11a1 1 0 01-1 1H5a1 1 0 01-1-1V9zm5 11v-6h6v6"
+              />
+            </svg>
             <!-- Refresh / Versi & Update -->
             <svg
               v-else
@@ -476,7 +499,13 @@ onMounted(() => {
             <kbd
               class="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600"
             >
-              {{ item.shortcutKey === 'V' ? 'Versi' : `Alt+${item.shortcutKey}` }}
+              {{
+                item.shortcutKey === 'V'
+                  ? 'Versi'
+                  : item.shortcutKey === 'P'
+                    ? 'Profil'
+                    : `Alt+${item.shortcutKey}`
+              }}
             </kbd>
           </div>
         </div>

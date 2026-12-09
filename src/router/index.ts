@@ -14,6 +14,7 @@ import SalesHistoryView from '@/views/SalesHistoryView.vue'
 import ReportsView from '@/views/ReportsView.vue'
 import RolesView from '@/views/RolesView.vue'
 import AppVersionView from '@/views/AppVersionView.vue'
+import OutletProfileView from '@/views/OutletProfileView.vue'
 import PlaceholderView from '@/views/PlaceholderView.vue'
 import { useAuthStore } from '@/stores/auth'
 
@@ -103,6 +104,12 @@ const router = createRouter({
       name: 'versi',
       component: AppVersionView,
       meta: { title: 'Versi & Update' },
+    },
+    {
+      path: '/profil-outlet',
+      name: 'profil-outlet',
+      component: OutletProfileView,
+      meta: { title: 'Profil Outlet' },
     },
   ],
 })

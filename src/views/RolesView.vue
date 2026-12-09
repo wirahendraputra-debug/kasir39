@@ -29,6 +29,7 @@ const MENU_OPTIONS = [
   { path: '/laporan', label: 'Laporan' },
   { path: '/riwayat', label: 'Riwayat Transaksi' },
   { path: '/role-akses', label: 'Role & Akses' },
+  { path: '/profil-outlet', label: 'Profil Outlet' },
 ]
 
 const columns: TableColumn[] = [

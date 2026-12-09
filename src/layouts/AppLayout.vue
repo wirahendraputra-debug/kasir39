@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ShortcutBar from '@/components/ShortcutBar.vue'
 import { useKeyboardShortcuts, type ShortcutHint } from '@/composables/useKeyboardShortcuts'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { useAuthStore } from '@/stores/auth'
+import { useOutletStore } from '@/stores/outlet'
 
 interface MenuShortcut {
   to: string
@@ -28,6 +29,7 @@ const menuShortcuts: MenuShortcut[] = [
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const outletStore = useOutletStore()
 const { isOnline } = useOnlineStatus()
 
 const mainRef = ref<HTMLElement | null>(null)
@@ -88,6 +90,12 @@ const displayHints = computed<ShortcutHint[]>(() => {
   const filtered = base.filter((h) => h.keys !== 'Alt+M' && h.keys !== 'F10 / Alt+M')
   return [{ keys: 'F10 / Alt+M', label: 'Menu Utama', action: () => goToMenu() }, ...filtered]
 })
+
+onMounted(() => {
+  if (!outletStore.loaded) {
+    outletStore.fetchProfile()
+  }
+})
 </script>
 
 <template>
@@ -115,7 +123,15 @@ const displayHints = computed<ShortcutHint[]>(() => {
         </button>
 
         <div class="flex items-center gap-2">
-          <h1 class="text-base font-bold tracking-tight text-white">Kasir Warung</h1>
+          <img
+            v-if="outletStore.profile.logo_url"
+            :src="outletStore.profile.logo_url"
+            alt="Logo"
+            class="h-7 w-7 rounded bg-white object-contain p-0.5"
+          />
+          <h1 class="text-base font-bold tracking-tight text-white">
+            {{ outletStore.profile.name }}
+          </h1>
           <span
             class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium"
             :class="
@@ -162,9 +178,22 @@ const displayHints = computed<ShortcutHint[]>(() => {
     <main
       ref="mainRef"
       tabindex="-1"
-      class="min-w-0 flex-1 overflow-y-auto p-6 focus:outline-none"
+      class="relative min-w-0 flex-1 overflow-y-auto p-6 focus:outline-none"
     >
-      <slot />
+      <div
+        v-if="outletStore.profile.logo_url"
+        aria-hidden="true"
+        class="pointer-events-none fixed inset-0 z-0 flex items-center justify-center overflow-hidden"
+      >
+        <img
+          :src="outletStore.profile.logo_url"
+          alt=""
+          class="max-h-80 max-w-80 object-contain opacity-[0.85]"
+        />
+      </div>
+      <div class="relative z-10 h-full">
+        <slot />
+      </div>
     </main>
 
     <ShortcutBar :hints="displayHints" />

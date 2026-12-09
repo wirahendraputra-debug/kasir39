@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import BaseModal from '@/components/BaseModal.vue'
+import { useOutletStore } from '@/stores/outlet'
 import type { ReceiptData } from '@/types/sale'
 
 const props = defineProps<{
@@ -11,6 +12,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
 }>()
+
+const outletStore = useOutletStore()
 
 const isOpen = computed({
   get: () => props.modelValue,
@@ -61,8 +64,20 @@ function handlePrint() {
 
       <div class="mx-auto w-[58mm] rounded border border-slate-300 bg-white p-2 font-mono text-[11px] leading-tight text-black">
         <div class="text-center">
-          <div class="text-xs font-bold">KASIR WARUNG</div>
-          <div class="text-[10px]">{{ receipt.number }}</div>
+          <img
+            v-if="outletStore.profile.logo_url"
+            :src="outletStore.profile.logo_url"
+            alt="Logo"
+            class="mx-auto mb-1 h-10 w-10 object-contain"
+          />
+          <div class="text-xs font-bold uppercase">{{ outletStore.profile.name }}</div>
+          <div v-if="outletStore.profile.address" class="text-[10px]">
+            {{ outletStore.profile.address }}
+          </div>
+          <div v-if="outletStore.profile.phone" class="text-[10px]">
+            Telp: {{ outletStore.profile.phone }}
+          </div>
+          <div class="mt-0.5 text-[10px]">{{ receipt.number }}</div>
           <div class="text-[10px]">{{ formatDateTime(receipt.createdAt) }}</div>
           <div
             v-if="receipt.status === 'void'"
@@ -129,7 +144,21 @@ function handlePrint() {
     <Teleport to="body">
       <div v-if="isOpen && receipt" id="receipt-print-area">
         <div style="text-align: center">
-          <div style="font-weight: bold; font-size: 13px">KASIR WARUNG</div>
+          <img
+            v-if="outletStore.profile.logo_url"
+            :src="outletStore.profile.logo_url"
+            alt="Logo"
+            style="display: block; margin: 0 auto 4px; max-height: 40px; max-width: 40px; object-fit: contain"
+          />
+          <div style="font-weight: bold; font-size: 13px; text-transform: uppercase">
+            {{ outletStore.profile.name }}
+          </div>
+          <div v-if="outletStore.profile.address" style="font-size: 10px">
+            {{ outletStore.profile.address }}
+          </div>
+          <div v-if="outletStore.profile.phone" style="font-size: 10px">
+            Telp: {{ outletStore.profile.phone }}
+          </div>
           <div>{{ receipt.number }}</div>
           <div>{{ formatDateTime(receipt.createdAt) }}</div>
           <div
