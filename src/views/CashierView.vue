@@ -93,12 +93,14 @@ const verifyingAdminPin = ref(false)
 const saleDetailModalOpen = ref(false)
 const detailSale = ref<SaleRecord | null>(null)
 const detailItemIndex = ref(0)
+const detailItemRowRefs = ref<HTMLTableRowElement[]>([])
 const detailError = ref('')
 const deletingDetailItemId = ref('')
 
 const requestId = ref(crypto.randomUUID())
 const cart = ref<CartItem[]>([])
 const selectedCartIndex = ref(0)
+const cartRowRefs = ref<HTMLTableRowElement[]>([])
 const pendingQty = ref(1)
 
 const scanQuery = ref('')
@@ -107,6 +109,7 @@ const nameSearchModalOpen = ref(false)
 const nameSearchQuery = ref('')
 const nameSearchResults = ref<Product[]>([])
 const nameSearchIndex = ref(0)
+const nameSearchRowRefs = ref<HTMLTableRowElement[]>([])
 const searchingByName = ref(false)
 let nameSearchTimer: ReturnType<typeof setTimeout> | null = null
 const scanInput = ref<HTMLInputElement | null>(null)
@@ -191,6 +194,22 @@ function setQtyRef(el: unknown, index: number) {
     qtyRefs.value[index] = el
   }
 }
+
+function setCartRowRef(el: unknown, index: number) {
+  if (el instanceof HTMLTableRowElement) {
+    cartRowRefs.value[index] = el
+  }
+}
+
+async function scrollCartRowIntoView(idx: number) {
+  if (idx < 0 || idx >= cart.value.length) return
+  await nextTick()
+  cartRowRefs.value[idx]?.scrollIntoView({ block: 'nearest' })
+}
+
+watch(selectedCartIndex, (idx) => {
+  scrollCartRowIntoView(idx)
+})
 
 async function fetchSessionSalesTotal() {
   if (!activeSession.value) {
@@ -654,6 +673,19 @@ async function submitAdminPinForVoid() {
   }
 }
 
+function setDetailItemRowRef(el: unknown, index: number) {
+  if (el instanceof HTMLTableRowElement) {
+    detailItemRowRefs.value[index] = el
+  }
+}
+
+watch(detailItemIndex, async (idx) => {
+  const len = detailSale.value?.sale_items?.length ?? 0
+  if (idx < 0 || idx >= len) return
+  await nextTick()
+  detailItemRowRefs.value[idx]?.scrollIntoView({ block: 'nearest' })
+})
+
 function handleDetailKeyDown(event: KeyboardEvent) {
   const items = detailSale.value?.sale_items ?? []
   if (items.length === 0) return
@@ -805,6 +837,18 @@ watch(nameSearchQuery, (val) => {
   }, 180)
 })
 
+function setNameSearchRowRef(el: unknown, index: number) {
+  if (el instanceof HTMLTableRowElement) {
+    nameSearchRowRefs.value[index] = el
+  }
+}
+
+watch(nameSearchIndex, async (idx) => {
+  if (idx < 0 || idx >= nameSearchResults.value.length) return
+  await nextTick()
+  nameSearchRowRefs.value[idx]?.scrollIntoView({ block: 'nearest' })
+})
+
 function openNameSearchModal() {
   nameSearchQuery.value = ''
   nameSearchResults.value = []
@@ -907,6 +951,7 @@ async function addProductToCart(product: Product, overrideQty?: number) {
   scanQuery.value = ''
   pendingQty.value = 1
   await focusScanInput()
+  await scrollCartRowIntoView(selectedCartIndex.value)
 }
 
 function handleCartUnitChange(item: CartItem) {
@@ -1510,6 +1555,7 @@ onUnmounted(() => {
             <tr
               v-for="(item, idx) in cart"
               :key="item.key"
+              :ref="(el) => setCartRowRef(el, idx)"
               class="cursor-pointer"
               :class="
                 idx === selectedCartIndex
@@ -1739,6 +1785,7 @@ onUnmounted(() => {
                 v-for="(prod, idx) in nameSearchResults"
                 v-else
                 :key="prod.id"
+                :ref="(el) => setNameSearchRowRef(el, idx)"
                 class="cursor-pointer"
                 :class="
                   idx === nameSearchIndex
@@ -2070,6 +2117,7 @@ onUnmounted(() => {
               <tr
                 v-for="(item, idx) in detailSale.sale_items ?? []"
                 :key="item.id"
+                :ref="(el) => setDetailItemRowRef(el, idx)"
                 class="cursor-pointer"
                 :class="
                   idx === detailItemIndex

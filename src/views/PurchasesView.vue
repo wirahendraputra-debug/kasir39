@@ -70,6 +70,8 @@ const dateInput = ref<HTMLInputElement | null>(null)
 const noteInput = ref<HTMLInputElement | null>(null)
 const selectedDraftIndex = ref(-1)
 const draftRowRefs = ref<HTMLTableRowElement[]>([])
+const supplierOptionRefs = ref<HTMLLIElement[]>([])
+const searchResultRefs = ref<HTMLLIElement[]>([])
 const unitRefs = ref<HTMLSelectElement[]>([])
 const qtyRefs = ref<HTMLInputElement[]>([])
 const priceRefs = ref<HTMLInputElement[]>([])
@@ -176,6 +178,30 @@ watch(selectedDraftIndex, async (idx) => {
   if (idx < 0 || idx >= draftItems.value.length) return
   await nextTick()
   draftRowRefs.value[idx]?.scrollIntoView({ block: 'nearest' })
+})
+
+function setSupplierOptionRef(el: unknown, index: number) {
+  if (el instanceof HTMLLIElement) {
+    supplierOptionRefs.value[index] = el
+  }
+}
+
+watch(supplierSelectedIndex, async (idx) => {
+  if (!supplierDropdownOpen.value || idx < 0 || idx >= filteredSupplierOptions.value.length) return
+  await nextTick()
+  supplierOptionRefs.value[idx]?.scrollIntoView({ block: 'nearest' })
+})
+
+function setSearchResultRef(el: unknown, index: number) {
+  if (el instanceof HTMLLIElement) {
+    searchResultRefs.value[index] = el
+  }
+}
+
+watch(searchSelectedIndex, async (idx) => {
+  if (idx < 0 || idx >= searchResults.value.length) return
+  await nextTick()
+  searchResultRefs.value[idx]?.scrollIntoView({ block: 'nearest' })
 })
 
 function setUnitRef(el: unknown, index: number) {
@@ -661,6 +687,7 @@ onUnmounted(() => {
             <li
               v-for="(opt, idx) in filteredSupplierOptions"
               :key="opt.id || 'none'"
+              :ref="(el) => setSupplierOptionRef(el, idx)"
               class="cursor-pointer px-3 py-2 text-sm"
               :class="
                 idx === supplierSelectedIndex
@@ -751,6 +778,7 @@ onUnmounted(() => {
           <li
             v-for="(prod, idx) in searchResults"
             :key="prod.id"
+            :ref="(el) => setSearchResultRef(el, idx)"
             class="flex cursor-pointer items-center justify-between px-3 py-2 text-sm"
             :class="idx === searchSelectedIndex ? 'bg-blue-50 text-blue-900' : 'hover:bg-slate-50'"
             @click="addProductToDraft(prod)"
