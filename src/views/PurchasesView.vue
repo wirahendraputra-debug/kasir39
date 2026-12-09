@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import BaseModal from '@/components/BaseModal.vue'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { supabase } from '@/lib/supabase'
+import { parseOnlyQtyCommand, parseQtyAndKeyword } from '@/utils/qtyPrefix'
 import type { Purchase, Supplier } from '@/types/logistics'
 import type { Product } from '@/types/product'
 
@@ -40,11 +41,15 @@ const successMessage = ref('')
 
 // Pencarian produk
 const productQuery = ref('')
+const pendingQty = ref(1)
 const searchResults = ref<Product[]>([])
 const searchSelectedIndex = ref(0)
 const searching = ref(false)
 const productSearchInput = ref<HTMLInputElement | null>(null)
+const selectedDraftIndex = ref(-1)
+const unitRefs = ref<HTMLSelectElement[]>([])
 const qtyRefs = ref<HTMLInputElement[]>([])
+const priceRefs = ref<HTMLInputElement[]>([])
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 
 // Modal detail nota
@@ -63,10 +68,30 @@ function formatCurrency(value: number): string {
   }).format(value)
 }
 
+function setUnitRef(el: unknown, index: number) {
+  if (el instanceof HTMLSelectElement) {
+    unitRefs.value[index] = el
+  }
+}
+
 function setQtyRef(el: unknown, index: number) {
   if (el instanceof HTMLInputElement) {
     qtyRefs.value[index] = el
   }
+}
+
+function setPriceRef(el: unknown, index: number) {
+  if (el instanceof HTMLInputElement) {
+    priceRefs.value[index] = el
+  }
+}
+
+function focusDraftRow(index: number) {
+  if (index < 0 || index >= draftItems.value.length) return
+  selectedDraftIndex.value = index
+  nextTick(() => {
+    unitRefs.value[index]?.focus()
+  })
 }
 
 async function fetchSuppliers() {
@@ -107,7 +132,8 @@ async function fetchPurchases() {
 }
 
 async function searchProducts() {
-  const safeKeyword = productQuery.value.replace(/[(),]/g, ' ').trim()
+  const { keyword } = parseQtyAndKeyword(productQuery.value)
+  const safeKeyword = keyword.replace(/[(),]/g, ' ').trim()
   if (!safeKeyword) {
     searchResults.value = []
     searchSelectedIndex.value = 0
@@ -145,19 +171,34 @@ async function searchProducts() {
   }
 }
 
-watch(productQuery, () => {
+watch(productQuery, (val) => {
   if (searchTimer) clearTimeout(searchTimer)
+  if (!val.trim() || parseOnlyQtyCommand(val) !== null) {
+    searchResults.value = []
+    searchSelectedIndex.value = 0
+    return
+  }
   searchTimer = setTimeout(() => {
     searchProducts()
   }, 200)
 })
 
-async function addProductToDraft(product: Product) {
+async function addProductToDraft(product: Product, overrideQty?: number) {
+  const parsedFromQuery = parseQtyAndKeyword(productQuery.value)
+  const qtyToAdd =
+    overrideQty ??
+    parsedFromQuery.qty ??
+    (Number(pendingQty.value) > 0 ? Number(pendingQty.value) : 1)
+
   const existingIdx = draftItems.value.findIndex((i) => i.productId === product.id)
   if (existingIdx >= 0) {
-    draftItems.value[existingIdx].qty += 1
+    draftItems.value[existingIdx].qty = Number(
+      (draftItems.value[existingIdx].qty + qtyToAdd).toFixed(2)
+    )
+    selectedDraftIndex.value = existingIdx
     productQuery.value = ''
     searchResults.value = []
+    pendingQty.value = 1
     await nextTick()
     qtyRefs.value[existingIdx]?.focus()
     qtyRefs.value[existingIdx]?.select()
@@ -183,14 +224,16 @@ async function addProductToDraft(product: Product) {
     unitOptions,
     selectedUnitLabel: unitOptions[0].label,
     conversionFactor: 1,
-    qty: 1,
+    qty: qtyToAdd,
     buyPrice: product.buy_price,
   })
 
   productQuery.value = ''
   searchResults.value = []
+  pendingQty.value = 1
   await nextTick()
   const lastIdx = draftItems.value.length - 1
+  selectedDraftIndex.value = lastIdx
   qtyRefs.value[lastIdx]?.focus()
   qtyRefs.value[lastIdx]?.select()
 }
@@ -206,37 +249,69 @@ function handleUnitChange(item: DraftItem) {
 
 function removeDraftItem(index: number) {
   draftItems.value.splice(index, 1)
+  if (draftItems.value.length === 0) {
+    selectedDraftIndex.value = -1
+  } else if (selectedDraftIndex.value >= draftItems.value.length) {
+    selectedDraftIndex.value = draftItems.value.length - 1
+  }
 }
 
-function handleSearchKeyDown(event: KeyboardEvent) {
+async function handleSearchKeyDown(event: KeyboardEvent) {
   if (event.key === 'ArrowDown') {
+    event.preventDefault()
     if (searchResults.value.length > 0) {
-      event.preventDefault()
       searchSelectedIndex.value = Math.min(
         searchSelectedIndex.value + 1,
         searchResults.value.length - 1
       )
+    } else if (draftItems.value.length > 0) {
+      selectedDraftIndex.value = Math.min(
+        selectedDraftIndex.value + 1,
+        draftItems.value.length - 1
+      )
     }
   } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
     if (searchResults.value.length > 0) {
-      event.preventDefault()
       searchSelectedIndex.value = Math.max(searchSelectedIndex.value - 1, 0)
+    } else if (draftItems.value.length > 0) {
+      selectedDraftIndex.value = Math.max(selectedDraftIndex.value - 1, 0)
     }
   } else if (event.key === 'Enter') {
     event.preventDefault()
+    const raw = productQuery.value.trim()
+    if (!raw) return
+
+    const onlyQty = parseOnlyQtyCommand(raw)
+    if (onlyQty !== null) {
+      pendingQty.value = onlyQty
+      productQuery.value = ''
+      searchResults.value = []
+      productSearchInput.value?.focus()
+      return
+    }
+
     if (searchTimer) {
       clearTimeout(searchTimer)
       searchTimer = null
     }
+
+    const { qty: prefixQty, keyword } = parseQtyAndKeyword(raw)
+    if (searchResults.value.length === 0) {
+      await searchProducts()
+    }
+
+    const exactCodeMatch = searchResults.value.find(
+      (p) => p.code.trim().toLowerCase() === keyword.toLowerCase()
+    )
+    if (exactCodeMatch) {
+      addProductToDraft(exactCodeMatch, prefixQty ?? undefined)
+      return
+    }
+
     const chosen = searchResults.value[searchSelectedIndex.value]
     if (chosen) {
-      addProductToDraft(chosen)
-    } else if (productQuery.value.trim()) {
-      searchProducts().then(() => {
-        if (searchResults.value.length === 1) {
-          addProductToDraft(searchResults.value[0])
-        }
-      })
+      addProductToDraft(chosen, prefixQty ?? undefined)
     }
   }
 }
@@ -247,6 +322,8 @@ function resetNota() {
   purchaseDate.value = new Date().toISOString().slice(0, 10)
   note.value = ''
   draftItems.value = []
+  selectedDraftIndex.value = -1
+  pendingQty.value = 1
   formError.value = ''
   productSearchInput.value?.focus()
 }
@@ -331,6 +408,16 @@ useKeyboardShortcuts(
       },
     },
     {
+      key: 'F3',
+      label: 'Edit Baris',
+      handler: () => {
+        if (!detailModalOpen.value && draftItems.value.length > 0) {
+          const idx = selectedDraftIndex.value >= 0 ? selectedDraftIndex.value : 0
+          focusDraftRow(idx)
+        }
+      },
+    },
+    {
       key: 'F2',
       label: 'Simpan Nota',
       handler: () => {
@@ -338,21 +425,60 @@ useKeyboardShortcuts(
       },
     },
     {
+      key: 'ArrowUp',
+      label: 'Baris Sebelumnya',
+      handler: () => {
+        if (!detailModalOpen.value && draftItems.value.length > 0) {
+          selectedDraftIndex.value = Math.max(selectedDraftIndex.value - 1, 0)
+        }
+      },
+    },
+    {
+      key: 'ArrowDown',
+      label: 'Baris Berikutnya',
+      handler: () => {
+        if (!detailModalOpen.value && draftItems.value.length > 0) {
+          selectedDraftIndex.value = Math.min(
+            selectedDraftIndex.value + 1,
+            draftItems.value.length - 1
+          )
+        }
+      },
+    },
+    {
+      key: 'Delete',
+      label: 'Hapus Baris',
+      handler: () => {
+        if (!detailModalOpen.value && selectedDraftIndex.value >= 0) {
+          removeDraftItem(selectedDraftIndex.value)
+        }
+      },
+    },
+    {
       key: 'Escape',
       label: 'Batal',
       handler: () => {
-        if (!detailModalOpen.value && searchResults.value.length > 0) {
+        if (!detailModalOpen.value) {
           searchResults.value = []
+          productSearchInput.value?.focus()
         }
       },
     },
   ],
   [
-    { keys: 'Alt+M', label: 'Menu' },
-    { keys: 'F4', label: 'Cari Produk' },
-    { keys: '↑ / ↓', label: 'Pilih Hasil' },
-    { keys: 'Enter', label: 'Tambah / Lanjut' },
-    { keys: 'F2', label: 'Simpan Nota' },
+    { keys: 'F4', label: 'Cari Produk', action: () => productSearchInput.value?.focus() },
+    { keys: '↑ / ↓', label: 'Pilih Baris' },
+    {
+      keys: 'F3',
+      label: 'Edit Satuan/Qty/Harga',
+      action: () => {
+        if (draftItems.value.length > 0) {
+          focusDraftRow(selectedDraftIndex.value >= 0 ? selectedDraftIndex.value : 0)
+        }
+      },
+    },
+    { keys: 'Enter', label: 'Lanjut / Tambah' },
+    { keys: 'F2', label: 'Simpan Nota', action: () => savePurchase() },
     { keys: 'Esc', label: 'Tutup' },
   ]
 )
@@ -438,17 +564,43 @@ onUnmounted(() => {
 
       <div class="relative">
         <label for="cari-produk-masuk" class="block text-xs font-medium text-slate-700">
-          Tambah Barang (Scan Barcode atau Ketik Nama — F4)
+          Tambah Barang (Scan Barcode, Ketik Nama, atau +10 lalu Enter — F4)
         </label>
-        <input
-          id="cari-produk-masuk"
-          ref="productSearchInput"
-          v-model="productQuery"
-          type="text"
-          placeholder="Ketik nama atau scan barcode lalu Enter..."
-          class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
-          @keydown="handleSearchKeyDown"
-        />
+        <div class="mt-1 flex items-stretch gap-2">
+          <div class="w-24 shrink-0">
+            <label for="masuk-qty-awal" class="sr-only">Qty scan berikutnya</label>
+            <div class="flex h-full items-center rounded-md border border-slate-300 bg-white px-2.5">
+              <span class="text-xs font-semibold text-slate-500">Qty</span>
+              <input
+                id="masuk-qty-awal"
+                v-model.number="pendingQty"
+                type="number"
+                min="0.01"
+                step="any"
+                class="w-full bg-transparent text-right text-sm font-bold text-slate-900 focus:outline-none"
+                @keydown.enter.prevent="productSearchInput?.focus()"
+              />
+            </div>
+          </div>
+
+          <div class="relative flex-1">
+            <input
+              id="cari-produk-masuk"
+              ref="productSearchInput"
+              v-model="productQuery"
+              type="text"
+              placeholder="Ketik nama, scan barcode, atau +10 lalu Enter..."
+              class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
+              @keydown="handleSearchKeyDown"
+            />
+            <span
+              v-if="pendingQty !== 1"
+              class="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800"
+            >
+              Scan berikutnya: {{ pendingQty }}x
+            </span>
+          </div>
+        </div>
 
         <ul
           v-if="searchResults.length > 0"
@@ -490,16 +642,28 @@ onUnmounted(() => {
                 Belum ada barang di nota. Scan atau cari produk di atas.
               </td>
             </tr>
-            <tr v-for="(item, idx) in draftItems" :key="item.productId">
+            <tr
+              v-for="(item, idx) in draftItems"
+              :key="item.productId"
+              :class="
+                idx === selectedDraftIndex
+                  ? 'bg-blue-50 ring-1 ring-inset ring-blue-500'
+                  : 'hover:bg-slate-50'
+              "
+              @click="selectedDraftIndex = idx"
+            >
               <td class="px-3 py-2">
                 <div class="font-medium text-slate-900">{{ item.name }}</div>
                 <div class="font-mono text-xs text-slate-500">{{ item.code }}</div>
               </td>
               <td class="px-3 py-2">
                 <select
+                  :ref="(el) => setUnitRef(el, idx)"
                   v-model="item.selectedUnitLabel"
                   class="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                  @focus="selectedDraftIndex = idx"
                   @change="handleUnitChange(item)"
+                  @keydown.enter.prevent="qtyRefs[idx]?.focus(); qtyRefs[idx]?.select()"
                 >
                   <option v-for="opt in item.unitOptions" :key="opt.label" :value="opt.label">
                     {{ opt.label }}
@@ -514,16 +678,19 @@ onUnmounted(() => {
                   min="0.01"
                   step="any"
                   class="w-full rounded border border-slate-300 px-2 py-1 text-right text-sm"
-                  @keydown.enter.prevent="productSearchInput?.focus()"
+                  @focus="selectedDraftIndex = idx"
+                  @keydown.enter.prevent="priceRefs[idx]?.focus(); priceRefs[idx]?.select()"
                 />
               </td>
               <td class="px-3 py-2">
                 <input
+                  :ref="(el) => setPriceRef(el, idx)"
                   v-model.number="item.buyPrice"
                   type="number"
                   min="0"
                   step="1"
                   class="w-full rounded border border-slate-300 px-2 py-1 text-right text-sm"
+                  @focus="selectedDraftIndex = idx"
                   @keydown.enter.prevent="productSearchInput?.focus()"
                 />
               </td>

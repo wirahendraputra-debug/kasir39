@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import BaseModal from '@/components/BaseModal.vue'
 import type { ReceiptData } from '@/types/sale'
 
@@ -28,6 +28,19 @@ function formatDateTime(iso: string): string {
     dateStyle: 'short',
     timeStyle: 'short',
   })
+}
+
+const cancelBtn = ref<HTMLButtonElement | null>(null)
+const printBtn = ref<HTMLButtonElement | null>(null)
+
+function handleButtonsKeyDown(event: KeyboardEvent) {
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault()
+    cancelBtn.value?.focus()
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault()
+    printBtn.value?.focus()
+  }
 }
 
 function handlePrint() {
@@ -92,8 +105,9 @@ function handlePrint() {
         <div class="text-center text-[10px]">Terima kasih sudah berbelanja</div>
       </div>
 
-      <div class="flex justify-end gap-2">
+      <div class="flex justify-end gap-2" @keydown="handleButtonsKeyDown">
         <button
+          ref="cancelBtn"
           type="button"
           class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
           @click="isOpen = false"
@@ -101,6 +115,7 @@ function handlePrint() {
           Tidak (Esc)
         </button>
         <button
+          ref="printBtn"
           type="button"
           data-autofocus
           class="rounded-md bg-blue-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-700"
