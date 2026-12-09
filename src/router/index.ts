@@ -13,6 +13,7 @@ import StockView from '@/views/StockView.vue'
 import SalesHistoryView from '@/views/SalesHistoryView.vue'
 import ReportsView from '@/views/ReportsView.vue'
 import RolesView from '@/views/RolesView.vue'
+import AppVersionView from '@/views/AppVersionView.vue'
 import PlaceholderView from '@/views/PlaceholderView.vue'
 import { useAuthStore } from '@/stores/auth'
 
@@ -96,6 +97,12 @@ const router = createRouter({
       name: 'role-akses',
       component: RolesView,
       meta: { title: 'Role & Akses' },
+    },
+    {
+      path: '/versi',
+      name: 'versi',
+      component: AppVersionView,
+      meta: { title: 'Versi & Update' },
     },
   ],
 })

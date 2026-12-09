@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import BaseModal from '@/components/BaseModal.vue'
 import DataTable, { type TableColumn } from '@/components/DataTable.vue'
 import Receipt58mmModal from '@/components/Receipt58mmModal.vue'
@@ -18,7 +18,26 @@ const columns: TableColumn[] = [
   { key: 'status', label: 'Status', width: 'w-28', align: 'center' },
 ]
 
+const PAGE_SIZE = 15
+
+function getMakassarToday(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Makassar',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date())
+}
+
+function addDaysToYmd(ymd: string, days: number): string {
+  const [y, m, d] = ymd.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d + days))
+  return dt.toISOString().slice(0, 10)
+}
+
 const sales = ref<SaleRecord[]>([])
+const totalCount = ref(0)
+const currentPage = ref(1)
 const loading = ref(false)
 const pageError = ref('')
 const { showToast } = useToast()
@@ -30,8 +49,11 @@ watch(pageError, (msg) => {
   }
 })
 const searchQuery = ref('')
+const dateFrom = ref(getMakassarToday())
+const dateTo = ref(getMakassarToday())
 const selectedIndex = ref(0)
 const searchInput = ref<HTMLInputElement | null>(null)
+let searchTimer: ReturnType<typeof setTimeout> | null = null
 
 // Modal cetak ulang struk
 const receiptModalOpen = ref(false)
@@ -48,26 +70,13 @@ const voidError = ref('')
 const voiding = ref(false)
 
 const isAnyModalOpen = computed(() => receiptModalOpen.value || voidModalOpen.value)
-
-const filteredSales = computed(() => {
-  const keyword = searchQuery.value.trim().toLowerCase()
-  if (!keyword) return sales.value
-  return sales.value.filter((s) => s.number.toLowerCase().includes(keyword))
-})
+const totalPages = computed(() => Math.max(1, Math.ceil(totalCount.value / PAGE_SIZE)))
 
 const selectedSale = computed<SaleRecord | null>(() => {
-  if (selectedIndex.value < 0 || selectedIndex.value >= filteredSales.value.length) {
+  if (selectedIndex.value < 0 || selectedIndex.value >= sales.value.length) {
     return null
   }
-  return filteredSales.value[selectedIndex.value]
-})
-
-watch(filteredSales, (list) => {
-  if (list.length === 0) {
-    selectedIndex.value = -1
-  } else if (selectedIndex.value < 0 || selectedIndex.value >= list.length) {
-    selectedIndex.value = 0
-  }
+  return sales.value[selectedIndex.value]
 })
 
 function formatCurrency(value: number): string {
@@ -88,14 +97,36 @@ function formatDateTime(iso: string): string {
 async function fetchSales() {
   loading.value = true
   pageError.value = ''
+
+  const from = (currentPage.value - 1) * PAGE_SIZE
+  const to = from + PAGE_SIZE - 1
+
   try {
-    const { data, error } = await supabase
+    let query = supabase
       .from('sales')
       .select(
-        'id, number, total, paid, change, status, void_reason, voided_at, created_at, sale_items(id, product_id, qty, price, buy_price, products(code, name, unit))'
+        'id, number, total, paid, change, status, void_reason, voided_at, created_at, transaction_date, sale_items(id, product_id, qty, price, buy_price, products(code, name, unit))',
+        { count: 'exact' }
       )
       .order('created_at', { ascending: false })
-      .limit(50)
+      .range(from, to)
+
+    const safeKeyword = searchQuery.value.replace(/[(),]/g, ' ').trim()
+    if (safeKeyword) {
+      query = query.ilike('number', `%${safeKeyword}%`)
+    }
+
+    if (dateFrom.value) {
+      const startIso = `${dateFrom.value}T00:00:00+08:00`
+      query = query.gte('created_at', startIso)
+    }
+
+    if (dateTo.value) {
+      const endIso = `${addDaysToYmd(dateTo.value, 1)}T00:00:00+08:00`
+      query = query.lt('created_at', endIso)
+    }
+
+    const { data, count, error } = await query
 
     if (error) {
       pageError.value = 'Gagal memuat riwayat transaksi.'
@@ -115,6 +146,13 @@ async function fetchSales() {
         products: Array.isArray(item.products) ? item.products[0] ?? null : item.products,
       })),
     }))
+    totalCount.value = count ?? 0
+
+    if (sales.value.length === 0) {
+      selectedIndex.value = -1
+    } else if (selectedIndex.value < 0 || selectedIndex.value >= sales.value.length) {
+      selectedIndex.value = 0
+    }
   } catch {
     pageError.value = 'Gagal terhubung ke server. Periksa koneksi internet Anda.'
   } finally {
@@ -122,8 +160,41 @@ async function fetchSales() {
   }
 }
 
+watch(searchQuery, () => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    currentPage.value = 1
+    selectedIndex.value = 0
+    fetchSales()
+  }, 250)
+})
+
+watch([dateFrom, dateTo], () => {
+  currentPage.value = 1
+  selectedIndex.value = 0
+  fetchSales()
+})
+
+function goToPage(page: number) {
+  if (page < 1 || page > totalPages.value || page === currentPage.value) return
+  currentPage.value = page
+  selectedIndex.value = 0
+  fetchSales()
+}
+
+function setTodayFilter() {
+  const today = getMakassarToday()
+  dateFrom.value = today
+  dateTo.value = today
+}
+
+function clearDateFilter() {
+  dateFrom.value = ''
+  dateTo.value = ''
+}
+
 function moveSelection(delta: number) {
-  const count = filteredSales.value.length
+  const count = sales.value.length
   if (count === 0) return
   if (selectedIndex.value < 0) {
     selectedIndex.value = 0
@@ -260,6 +331,22 @@ useKeyboardShortcuts(
       },
     },
     {
+      key: 'PageUp',
+      label: 'Halaman Sebelumnya',
+      allowInInput: true,
+      handler: () => {
+        if (!isAnyModalOpen.value) goToPage(currentPage.value - 1)
+      },
+    },
+    {
+      key: 'PageDown',
+      label: 'Halaman Berikutnya',
+      allowInInput: true,
+      handler: () => {
+        if (!isAnyModalOpen.value) goToPage(currentPage.value + 1)
+      },
+    },
+    {
       key: 'Escape',
       label: 'Batal',
       handler: () => {
@@ -274,6 +361,7 @@ useKeyboardShortcuts(
     { keys: 'Alt+M', label: 'Menu' },
     { keys: 'F4', label: 'Cari Struk' },
     { keys: '↑ / ↓', label: 'Pilih Baris' },
+    { keys: 'PgUp/Dn', label: 'Halaman' },
     { keys: 'Enter', label: 'Cetak Ulang' },
     { keys: 'Del', label: 'Batalkan Transaksi' },
     { keys: 'Esc', label: 'Tutup' },
@@ -283,6 +371,10 @@ useKeyboardShortcuts(
 onMounted(async () => {
   searchInput.value?.focus()
   await fetchSales()
+})
+
+onUnmounted(() => {
+  if (searchTimer) clearTimeout(searchTimer)
 })
 </script>
 
@@ -295,24 +387,57 @@ onMounted(async () => {
       </p>
     </div>
 
-    <div class="w-full max-w-sm">
-      <label for="cari-struk" class="sr-only">Cari nomor struk</label>
-      <input
-        id="cari-struk"
-        ref="searchInput"
-        v-model="searchQuery"
-        type="text"
-        placeholder="Cari nomor struk... (F4)"
-        class="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-      />
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="w-full max-w-xs">
+        <label for="cari-struk" class="sr-only">Cari nomor struk</label>
+        <input
+          id="cari-struk"
+          ref="searchInput"
+          v-model="searchQuery"
+          type="text"
+          placeholder="Cari nomor struk... (F4)"
+          class="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+        />
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <label for="riwayat-dari" class="font-medium text-slate-600">Dari:</label>
+        <input
+          id="riwayat-dari"
+          v-model="dateFrom"
+          type="date"
+          class="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+        />
+        <label for="riwayat-sampai" class="font-medium text-slate-600">Sampai:</label>
+        <input
+          id="riwayat-sampai"
+          v-model="dateTo"
+          type="date"
+          class="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+        />
+        <button
+          type="button"
+          class="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-100"
+          @click="setTodayFilter"
+        >
+          Hari Ini
+        </button>
+        <button
+          type="button"
+          class="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-100"
+          @click="clearDateFilter"
+        >
+          Semua Tanggal
+        </button>
+      </div>
     </div>
 
     <DataTable
       v-model:selected-index="selectedIndex"
       :columns="columns"
-      :rows="filteredSales"
+      :rows="sales"
       :loading="loading"
-      empty-message="Belum ada transaksi penjualan."
+      empty-message="Belum ada transaksi penjualan pada filter ini."
       @row-activate="(row) => openReceiptModal(row)"
     >
       <template #cell-number="{ row }">
@@ -366,6 +491,33 @@ onMounted(async () => {
         </div>
       </template>
     </DataTable>
+
+    <div class="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
+      <div>
+        Halaman <strong class="text-slate-900">{{ currentPage }}</strong> dari
+        <strong class="text-slate-900">{{ totalPages }}</strong> (Total
+        <strong class="text-slate-900">{{ totalCount }}</strong> transaksi)
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button
+          type="button"
+          :disabled="currentPage <= 1 || loading"
+          class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+          @click="goToPage(currentPage - 1)"
+        >
+          Sebelumnya (PgUp)
+        </button>
+        <button
+          type="button"
+          :disabled="currentPage >= totalPages || loading"
+          class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+          @click="goToPage(currentPage + 1)"
+        >
+          Berikutnya (PgDn)
+        </button>
+      </div>
+    </div>
 
     <Receipt58mmModal v-model="receiptModalOpen" :receipt="activeReceipt" />
 

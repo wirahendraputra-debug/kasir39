@@ -77,7 +77,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   function hasAccess(path: string): boolean {
     if (!activeRole.value) return false
-    if (path === '/menu') return true
+    if (path === '/menu' || path === '/versi') return true
     if (activeRole.value.role_type === 'admin') return true
     return activeRole.value.allowed_menus.includes(path)
   }

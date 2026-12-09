@@ -5,6 +5,7 @@ import DataTable, { type TableColumn } from '@/components/DataTable.vue'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { useToast } from '@/composables/useToast'
 import { supabase } from '@/lib/supabase'
+import { fetchAllPages } from '@/utils/supabasePagination'
 import type { StockMovement } from '@/types/logistics'
 import type { Product } from '@/types/product'
 
@@ -17,7 +18,10 @@ const columns: TableColumn[] = [
   { key: 'status', label: 'Status Stok', width: 'w-28', align: 'center' },
 ]
 
+const PAGE_SIZE = 15
+
 const products = ref<Product[]>([])
+const currentPage = ref(1)
 const loading = ref(false)
 const pageError = ref('')
 const { showToast } = useToast()
@@ -66,11 +70,18 @@ const filteredProducts = computed(() => {
   })
 })
 
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredProducts.value.length / PAGE_SIZE)))
+
+const paginatedProducts = computed(() => {
+  const from = (currentPage.value - 1) * PAGE_SIZE
+  return filteredProducts.value.slice(from, from + PAGE_SIZE)
+})
+
 const selectedProduct = computed<Product | null>(() => {
-  if (selectedIndex.value < 0 || selectedIndex.value >= filteredProducts.value.length) {
+  if (selectedIndex.value < 0 || selectedIndex.value >= paginatedProducts.value.length) {
     return null
   }
-  return filteredProducts.value[selectedIndex.value]
+  return paginatedProducts.value[selectedIndex.value]
 })
 
 const stockDiff = computed(() => {
@@ -82,7 +93,12 @@ const totalMovementQty = computed(() =>
   Number(movements.value.reduce((sum, m) => sum + Number(m.qty), 0).toFixed(2))
 )
 
-watch(filteredProducts, (list) => {
+watch([searchQuery, onlyLowStock], () => {
+  currentPage.value = 1
+  selectedIndex.value = paginatedProducts.value.length > 0 ? 0 : -1
+})
+
+watch(paginatedProducts, (list) => {
   if (list.length === 0) {
     selectedIndex.value = -1
   } else if (selectedIndex.value < 0 || selectedIndex.value >= list.length) {
@@ -90,39 +106,49 @@ watch(filteredProducts, (list) => {
   }
 })
 
+function goToPage(page: number) {
+  if (page < 1 || page > totalPages.value || page === currentPage.value) return
+  currentPage.value = page
+  selectedIndex.value = 0
+}
+
 async function fetchProducts() {
   loading.value = true
   pageError.value = ''
   try {
-    const { data, error } = await supabase
-      .from('products')
-      .select(
-        'id, code, name, category_id, unit, buy_price, sell_price, stock, min_stock, is_active, created_at'
-      )
-      .eq('is_active', true)
-      .order('name', { ascending: true })
+    const data = await fetchAllPages<Record<string, unknown>>((from, to) =>
+      supabase
+        .from('products')
+        .select(
+          'id, code, name, category_id, unit, buy_price, sell_price, stock, min_stock, is_active, created_at'
+        )
+        .eq('is_active', true)
+        .order('name', { ascending: true })
+        .range(from, to)
+    )
 
-    if (error) {
-      pageError.value = 'Gagal memuat data stok produk.'
-      return
-    }
-
-    products.value = (data ?? []).map((row) => ({
-      ...row,
+    products.value = data.map((row) => ({
+      id: String(row.id),
+      code: String(row.code),
+      name: String(row.name),
+      category_id: row.category_id ? String(row.category_id) : null,
+      unit: String(row.unit),
       buy_price: Number(row.buy_price),
       sell_price: Number(row.sell_price),
       stock: Number(row.stock),
       min_stock: Number(row.min_stock),
+      is_active: Boolean(row.is_active),
+      created_at: String(row.created_at),
     }))
   } catch {
-    pageError.value = 'Gagal terhubung ke server. Periksa koneksi internet Anda.'
+    pageError.value = 'Gagal memuat data stok produk. Periksa koneksi internet Anda.'
   } finally {
     loading.value = false
   }
 }
 
 function moveSelection(delta: number) {
-  const count = filteredProducts.value.length
+  const count = paginatedProducts.value.length
   if (count === 0) return
   if (selectedIndex.value < 0) {
     selectedIndex.value = 0
@@ -273,6 +299,22 @@ useKeyboardShortcuts(
       },
     },
     {
+      key: 'PageUp',
+      label: 'Halaman Sebelumnya',
+      allowInInput: true,
+      handler: () => {
+        if (!isAnyModalOpen.value) goToPage(currentPage.value - 1)
+      },
+    },
+    {
+      key: 'PageDown',
+      label: 'Halaman Berikutnya',
+      allowInInput: true,
+      handler: () => {
+        if (!isAnyModalOpen.value) goToPage(currentPage.value + 1)
+      },
+    },
+    {
       key: 'Escape',
       label: 'Batal',
       handler: () => {
@@ -287,6 +329,7 @@ useKeyboardShortcuts(
     { keys: 'Alt+M', label: 'Menu' },
     { keys: 'F4', label: 'Cari' },
     { keys: '↑ / ↓', label: 'Pilih Baris' },
+    { keys: 'PgUp/Dn', label: 'Halaman' },
     { keys: 'F2 / Enter', label: 'Sesuaikan Stok' },
     { keys: 'Esc', label: 'Batal / Tutup' },
   ]
@@ -373,7 +416,7 @@ onMounted(async () => {
     <DataTable
       v-model:selected-index="selectedIndex"
       :columns="columns"
-      :rows="filteredProducts"
+      :rows="paginatedProducts"
       :loading="loading"
       empty-message="Tidak ada produk yang cocok."
       @row-activate="(row) => openAdjustModal(row)"
@@ -423,6 +466,33 @@ onMounted(async () => {
         </div>
       </template>
     </DataTable>
+
+    <div class="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
+      <div>
+        Halaman <strong class="text-slate-900">{{ currentPage }}</strong> dari
+        <strong class="text-slate-900">{{ totalPages }}</strong> (Total
+        <strong class="text-slate-900">{{ filteredProducts.length }}</strong> produk)
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button
+          type="button"
+          :disabled="currentPage <= 1 || loading"
+          class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+          @click="goToPage(currentPage - 1)"
+        >
+          Sebelumnya (PgUp)
+        </button>
+        <button
+          type="button"
+          :disabled="currentPage >= totalPages || loading"
+          class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+          @click="goToPage(currentPage + 1)"
+        >
+          Berikutnya (PgDn)
+        </button>
+      </div>
+    </div>
 
     <BaseModal v-model="adjustModalOpen" title="Stok Awal / Penyesuaian Stok">
       <form v-if="adjustingProduct" class="space-y-4" @submit.prevent="saveAdjustment">

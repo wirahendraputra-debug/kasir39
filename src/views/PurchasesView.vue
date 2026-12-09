@@ -32,6 +32,9 @@ const loadingHistory = ref(false)
 // Form nota barang masuk
 const requestId = ref(crypto.randomUUID())
 const supplierId = ref('')
+const supplierQuery = ref('')
+const supplierDropdownOpen = ref(false)
+const supplierSelectedIndex = ref(0)
 const purchaseDate = ref(new Date().toISOString().slice(0, 10))
 const note = ref('')
 const draftItems = ref<DraftItem[]>([])
@@ -62,7 +65,7 @@ const searchResults = ref<Product[]>([])
 const searchSelectedIndex = ref(0)
 const searching = ref(false)
 const productSearchInput = ref<HTMLInputElement | null>(null)
-const supplierSelect = ref<HTMLSelectElement | null>(null)
+const supplierInput = ref<HTMLInputElement | null>(null)
 const dateInput = ref<HTMLInputElement | null>(null)
 const noteInput = ref<HTMLInputElement | null>(null)
 const selectedDraftIndex = ref(-1)
@@ -79,6 +82,81 @@ const selectedPurchase = ref<Purchase | null>(null)
 const totalNota = computed(() =>
   draftItems.value.reduce((sum, item) => sum + Number(item.qty || 0) * Number(item.buyPrice || 0), 0)
 )
+
+interface SupplierOption {
+  id: string
+  name: string
+}
+
+const filteredSupplierOptions = computed<SupplierOption[]>(() => {
+  const kw = supplierQuery.value.trim().toLowerCase()
+  const matched = suppliers.value
+    .filter((s) => !kw || s.name.toLowerCase().includes(kw))
+    .map((s) => ({ id: s.id, name: s.name }))
+  return [{ id: '', name: '-- Tanpa Supplier --' }, ...matched]
+})
+
+function openSupplierDropdown() {
+  supplierDropdownOpen.value = true
+  const idx = filteredSupplierOptions.value.findIndex((o) => o.id === supplierId.value)
+  supplierSelectedIndex.value = idx >= 0 ? idx : 0
+}
+
+function chooseSupplierOption(opt: SupplierOption) {
+  supplierId.value = opt.id
+  supplierQuery.value = opt.id ? opt.name : ''
+  supplierDropdownOpen.value = false
+  dateInput.value?.focus()
+}
+
+function handleSupplierBlur() {
+  setTimeout(() => {
+    supplierDropdownOpen.value = false
+    const current = suppliers.value.find((s) => s.id === supplierId.value)
+    if (!supplierQuery.value.trim()) {
+      supplierId.value = ''
+    } else if (current) {
+      supplierQuery.value = current.name
+    } else {
+      supplierId.value = ''
+      supplierQuery.value = ''
+    }
+  }, 150)
+}
+
+function handleSupplierKeyDown(event: KeyboardEvent) {
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    if (!supplierDropdownOpen.value) {
+      openSupplierDropdown()
+      return
+    }
+    supplierSelectedIndex.value = Math.min(
+      supplierSelectedIndex.value + 1,
+      filteredSupplierOptions.value.length - 1
+    )
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    if (!supplierDropdownOpen.value) {
+      openSupplierDropdown()
+      return
+    }
+    supplierSelectedIndex.value = Math.max(supplierSelectedIndex.value - 1, 0)
+  } else if (event.key === 'Enter') {
+    event.preventDefault()
+    const chosen = filteredSupplierOptions.value[supplierSelectedIndex.value]
+    if (supplierDropdownOpen.value && chosen) {
+      chooseSupplierOption(chosen)
+    } else {
+      supplierDropdownOpen.value = false
+      dateInput.value?.focus()
+    }
+  } else if (event.key === 'Escape') {
+    supplierDropdownOpen.value = false
+    const current = suppliers.value.find((s) => s.id === supplierId.value)
+    supplierQuery.value = current ? current.name : ''
+  }
+}
 
 function formatCurrency(value: number): string {
   return new Intl.NumberFormat('id-ID', {
@@ -351,6 +429,8 @@ async function handleSearchKeyDown(event: KeyboardEvent) {
 function resetNota() {
   requestId.value = crypto.randomUUID()
   supplierId.value = ''
+  supplierQuery.value = ''
+  supplierDropdownOpen.value = false
   purchaseDate.value = new Date().toISOString().slice(0, 10)
   note.value = ''
   draftItems.value = []
@@ -434,7 +514,8 @@ useKeyboardShortcuts(
       label: 'Info Nota',
       handler: () => {
         if (!detailModalOpen.value) {
-          supplierSelect.value?.focus()
+          supplierInput.value?.focus()
+          supplierInput.value?.select()
         }
       },
     },
@@ -507,7 +588,14 @@ useKeyboardShortcuts(
     },
   ],
   [
-    { keys: 'F6', label: 'Supplier/Tgl/Catatan', action: () => supplierSelect.value?.focus() },
+    {
+      keys: 'F6',
+      label: 'Supplier/Tgl/Catatan',
+      action: () => {
+        supplierInput.value?.focus()
+        supplierInput.value?.select()
+      },
+    },
     { keys: 'F4', label: 'Cari Produk', action: () => productSearchInput.value?.focus() },
     { keys: '↑ / ↓', label: 'Pilih Baris' },
     {
@@ -548,20 +636,42 @@ onUnmounted(() => {
 
     <div class="space-y-4 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div>
+        <div class="relative">
           <label for="nota-supplier" class="block text-xs font-medium text-slate-700">
             Supplier (Opsional — F6)
           </label>
-          <select
+          <input
             id="nota-supplier"
-            ref="supplierSelect"
-            v-model="supplierId"
+            ref="supplierInput"
+            v-model="supplierQuery"
+            type="text"
+            autocomplete="off"
+            placeholder="Ketik untuk cari supplier..."
             class="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-            @keydown.enter.prevent="dateInput?.focus()"
+            @focus="openSupplierDropdown"
+            @input="openSupplierDropdown"
+            @blur="handleSupplierBlur"
+            @keydown="handleSupplierKeyDown"
+          />
+
+          <ul
+            v-if="supplierDropdownOpen"
+            class="absolute z-20 mt-1 max-h-52 w-full overflow-auto rounded-md border border-slate-200 bg-white shadow-lg"
           >
-            <option value="">-- Tanpa Supplier --</option>
-            <option v-for="s in suppliers" :key="s.id" :value="s.id">{{ s.name }}</option>
-          </select>
+            <li
+              v-for="(opt, idx) in filteredSupplierOptions"
+              :key="opt.id || 'none'"
+              class="cursor-pointer px-3 py-2 text-sm"
+              :class="
+                idx === supplierSelectedIndex
+                  ? 'bg-blue-50 font-semibold text-blue-900'
+                  : 'text-slate-700 hover:bg-slate-50'
+              "
+              @mousedown.prevent="chooseSupplierOption(opt)"
+            >
+              {{ opt.name }}
+            </li>
+          </ul>
         </div>
 
         <div>
