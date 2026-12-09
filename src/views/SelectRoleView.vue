@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore, type ActiveRole } from '@/stores/auth'
 
@@ -59,6 +60,41 @@ async function selectRole(roleId: string) {
   pinInput.value?.focus()
   pinInput.value?.select()
 }
+
+function moveRoleSelection(delta: number) {
+  if (roles.value.length === 0) return
+  const currentIdx = roles.value.findIndex((r) => r.id === selectedRoleId.value)
+  const baseIdx = currentIdx >= 0 ? currentIdx : 0
+  const nextIdx = (baseIdx + delta + roles.value.length) % roles.value.length
+  selectRole(roles.value[nextIdx].id)
+}
+
+useKeyboardShortcuts([
+  {
+    key: 'ArrowLeft',
+    label: 'Role Sebelumnya',
+    allowInInput: true,
+    handler: () => moveRoleSelection(-1),
+  },
+  {
+    key: 'ArrowRight',
+    label: 'Role Berikutnya',
+    allowInInput: true,
+    handler: () => moveRoleSelection(1),
+  },
+  {
+    key: 'ArrowUp',
+    label: 'Role Sebelumnya',
+    allowInInput: true,
+    handler: () => moveRoleSelection(-1),
+  },
+  {
+    key: 'ArrowDown',
+    label: 'Role Berikutnya',
+    allowInInput: true,
+    handler: () => moveRoleSelection(1),
+  },
+])
 
 async function handleVerifyPin() {
   if (verifying.value) return
@@ -187,6 +223,10 @@ onMounted(() => {
         >
           {{ verifying ? 'Memeriksa PIN...' : 'Masuk (Enter)' }}
         </button>
+
+        <p class="text-center text-[11px] text-slate-500">
+          ← / → / ↑ / ↓: Pilih Role · Enter: Masuk
+        </p>
       </form>
     </div>
   </main>

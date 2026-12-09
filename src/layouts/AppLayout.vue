@@ -183,12 +183,12 @@ onMounted(() => {
       <div
         v-if="outletStore.profile.logo_url"
         aria-hidden="true"
-        class="pointer-events-none fixed inset-0 z-0 flex items-center justify-center overflow-hidden"
+        class="pointer-events-none fixed bottom-12 right-6 z-0 select-none overflow-hidden"
       >
         <img
           :src="outletStore.profile.logo_url"
           alt=""
-          class="max-h-80 max-w-80 object-contain opacity-[0.85]"
+          class="max-h-56 max-w-56 object-contain opacity-20 mix-blend-multiply"
         />
       </div>
       <div class="relative z-10 h-full">

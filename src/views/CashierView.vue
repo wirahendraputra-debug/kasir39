@@ -6,6 +6,7 @@ import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { useToast } from '@/composables/useToast'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
+import { useOutletStore } from '@/stores/outlet'
 import { parseOnlyQtyCommand, parseQtyAndKeyword } from '@/utils/qtyPrefix'
 import type { Product } from '@/types/product'
 import type { CashierSession, ReceiptData, SaleItemRecord, SaleRecord } from '@/types/sale'
@@ -121,6 +122,7 @@ const lastSaleSuccess = ref<SaleSuccessInfo | null>(null)
 const lastSaleReceipt = ref<ReceiptData | null>(null)
 const receiptModalOpen = ref(false)
 const authStore = useAuthStore()
+const outletStore = useOutletStore()
 const { showToast } = useToast()
 
 watch(pageError, (msg) => {
@@ -1002,7 +1004,7 @@ async function handleScanKeyDown(event: KeyboardEvent) {
     if (matched) {
       await addProductToCart(matched, prefixQty ?? undefined)
     } else {
-      pageError.value = `Kode "${keyword}" tidak ditemukan. Tekan F4 untuk cari berdasarkan nama.`
+      pageError.value = `Kode "${keyword}" tidak ditemukan. Tekan F3 untuk cari berdasarkan nama.`
       scanInput.value?.select()
     }
   }
@@ -1199,7 +1201,7 @@ function moveCartSelection(delta: number) {
 useKeyboardShortcuts(
   [
     {
-      key: 'F4',
+      key: 'F3',
       label: 'Cari Nama',
       handler: () => {
         if (activeSession.value && !isAnyModalOpen.value) {
@@ -1208,7 +1210,7 @@ useKeyboardShortcuts(
       },
     },
     {
-      key: 'F3',
+      key: 'F4',
       label: 'Ubah Qty',
       handler: () => focusQtySelected(),
     },
@@ -1273,7 +1275,7 @@ useKeyboardShortcuts(
   ],
   [
     {
-      keys: 'F4',
+      keys: 'F3',
       label: 'Cari Nama',
       action: () => {
         if (activeSession.value && !isAnyModalOpen.value) openNameSearchModal()
@@ -1285,7 +1287,7 @@ useKeyboardShortcuts(
       action: () => moveCartSelection(1),
     },
     {
-      keys: 'F3',
+      keys: 'F4',
       label: 'Ubah Qty',
       action: () => focusQtySelected(),
     },
@@ -1417,52 +1419,100 @@ onUnmounted(() => {
   </section>
 
   <section v-else class="flex h-full flex-col gap-4">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="text-xl font-bold text-slate-900">Kasir</h2>
-          <span class="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-800">
-            Tanggal: {{ activeSession.transaction_date }} · Modal Awal:
-            {{ formatCurrency(activeSession.opening_cash) }} · Penjualan:
-            <strong class="text-emerald-700">{{ formatCurrency(sessionSalesTotal) }}</strong>
-          </span>
+    <div class="flex flex-wrap items-stretch justify-between gap-4">
+      <div class="flex min-w-0 flex-1 items-stretch gap-3">
+        <div
+          class="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white p-1.5 shadow-sm"
+        >
+          <img
+            v-if="outletStore.profile.logo_url"
+            :src="outletStore.profile.logo_url"
+            :alt="outletStore.profile.name"
+            class="h-full w-full object-contain"
+          />
+          <svg
+            v-else
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="h-10 w-10 text-slate-400"
+            aria-hidden="true"
+          >
+            <path d="M3 9l1-5h16l1 5" />
+            <path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0" />
+            <path d="M5 12v8h14v-8" />
+            <path d="M10 20v-5h4v5" />
+          </svg>
         </div>
-        <p class="text-xs text-slate-600">
-          Scan barcode atau ketik nama barang lalu Enter. Tekan Enter (saat scan kosong) atau F9
-          untuk bayar.
-        </p>
+
+        <div class="flex min-w-0 flex-1 flex-col justify-between gap-2">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="text-xl font-bold leading-none text-slate-900">Kasir</h2>
+              <span class="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-800">
+                Tanggal: {{ activeSession.transaction_date }} · Modal Awal:
+                {{ formatCurrency(activeSession.opening_cash) }} · Penjualan:
+                <strong class="text-emerald-700">{{ formatCurrency(sessionSalesTotal) }}</strong>
+              </span>
+            </div>
+            <p class="mt-0.5 text-xs text-slate-600">
+              Scan barcode atau ketik nama barang lalu Enter. Tekan Enter (saat scan kosong) atau F9
+              untuk bayar.
+            </p>
+          </div>
+
+          <div class="flex min-w-0 items-stretch gap-2">
+            <div class="w-20 shrink-0">
+              <label for="kasir-qty-awal" class="sr-only">Qty scan berikutnya</label>
+              <div class="flex h-full items-center rounded-md border border-slate-300 bg-white px-2">
+                <span class="text-xs font-semibold text-slate-500">Qty</span>
+                <input
+                  id="kasir-qty-awal"
+                  v-model.number="pendingQty"
+                  type="number"
+                  min="0.01"
+                  step="any"
+                  class="w-full bg-transparent text-right text-sm font-bold text-slate-900 focus:outline-none"
+                  @keydown.enter.prevent="focusScanInput()"
+                />
+              </div>
+            </div>
+
+            <div class="relative min-w-0 flex-1 max-w-xl">
+              <label for="kasir-scan" class="sr-only">Scan barcode atau ketik kode barang</label>
+              <input
+                id="kasir-scan"
+                ref="scanInput"
+                v-model="scanQuery"
+                type="text"
+                placeholder="Scan barcode / ketik kode (+10 Enter)... (F3: Cari Nama)"
+                class="w-full rounded-md border-2 border-blue-500 bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm"
+                @keydown="handleScanKeyDown"
+              />
+              <span
+                v-if="pendingQty !== 1"
+                class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800"
+              >
+                {{ pendingQty }}x
+              </span>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <div class="flex items-center gap-2">
-        <button
-          type="button"
-          class="rounded-md border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-          @click="openEditSessionModal"
-        >
-          Ubah Tanggal / Modal (F6)
-        </button>
-        <button
-          type="button"
-          class="rounded-md border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-          @click="openHistoryModal"
-        >
-          Riwayat (F7)
-        </button>
-        <button
-          type="button"
-          class="rounded-md border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-          @click="openCloseCashierModal"
-        >
-          Tutup Kasir (F8)
-        </button>
-        <button
-          type="button"
-          :disabled="cart.length === 0"
-          class="rounded-md bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-          @click="openPayModal"
-        >
-          Bayar (Enter / F9)
-        </button>
+      <div
+        class="flex min-w-[230px] shrink-0 flex-col items-end justify-center rounded-xl border-2 border-emerald-300 bg-emerald-50 px-5 py-2 shadow-sm"
+      >
+        <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+          Total Belanja
+        </span>
+        <span class="mt-0.5 text-4xl font-extrabold leading-none tracking-tight text-emerald-700 sm:text-5xl">
+          {{ formatCurrency(totalBelanja) }}
+        </span>
       </div>
     </div>
 
@@ -1494,45 +1544,6 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div class="relative">
-      <div class="flex items-stretch gap-2">
-        <div class="w-24 shrink-0">
-          <label for="kasir-qty-awal" class="sr-only">Qty scan berikutnya</label>
-          <div class="flex h-full items-center rounded-lg border border-slate-300 bg-white px-2.5">
-            <span class="text-xs font-semibold text-slate-500">Qty</span>
-            <input
-              id="kasir-qty-awal"
-              v-model.number="pendingQty"
-              type="number"
-              min="0.01"
-              step="any"
-              class="w-full bg-transparent text-right text-base font-bold text-slate-900 focus:outline-none"
-              @keydown.enter.prevent="focusScanInput()"
-            />
-          </div>
-        </div>
-
-        <div class="relative flex-1">
-          <label for="kasir-scan" class="sr-only">Scan barcode atau ketik kode barang</label>
-          <input
-            id="kasir-scan"
-            ref="scanInput"
-            v-model="scanQuery"
-            type="text"
-            placeholder="Scan barcode atau ketik kode barang (+10 lalu Enter)... (F4: Cari Nama)"
-            class="w-full rounded-lg border-2 border-blue-500 bg-white px-4 py-3 text-base font-medium text-slate-900 shadow-sm"
-            @keydown="handleScanKeyDown"
-          />
-          <span
-            v-if="pendingQty !== 1"
-            class="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800"
-          >
-            Scan berikutnya: {{ pendingQty }}x
-          </span>
-        </div>
-      </div>
-    </div>
-
     <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
       <div class="flex-1 overflow-auto">
         <table class="min-w-full divide-y divide-slate-200 text-sm">
@@ -1541,7 +1552,7 @@ onUnmounted(() => {
               <th class="px-4 py-2.5 text-left">Produk</th>
               <th class="w-40 px-3 py-2.5 text-left">Satuan</th>
               <th class="w-32 px-3 py-2.5 text-right">Harga</th>
-              <th class="w-28 px-3 py-2.5 text-right">Qty (F3)</th>
+              <th class="w-28 px-3 py-2.5 text-right">Qty (F4)</th>
               <th class="w-36 px-4 py-2.5 text-right">Subtotal</th>
               <th class="w-20 px-3 py-2.5 text-right">Aksi</th>
             </tr>
@@ -1617,10 +1628,44 @@ onUnmounted(() => {
         </table>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 bg-slate-50 px-5 py-3">
-        <div class="text-xs text-slate-600">
-          Jumlah item: <strong class="text-slate-900">{{ cart.length }}</strong>
+      <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-4 py-2.5">
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="text-xs text-slate-600">
+            Jumlah item: <strong class="text-slate-900">{{ cart.length }}</strong>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              class="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+              @click="openEditSessionModal"
+            >
+              Ubah Tanggal / Modal (F6)
+            </button>
+            <button
+              type="button"
+              class="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+              @click="openHistoryModal"
+            >
+              Riwayat (F7)
+            </button>
+            <button
+              type="button"
+              class="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+              @click="openCloseCashierModal"
+            >
+              Tutup Kasir (F8)
+            </button>
+            <button
+              type="button"
+              :disabled="cart.length === 0"
+              class="rounded bg-emerald-600 px-3 py-1 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+              @click="openPayModal"
+            >
+              Bayar (Enter / F9)
+            </button>
+          </div>
         </div>
+
         <div class="text-right">
           <span class="text-sm font-medium text-slate-600">Total Belanja:</span>
           <span class="ml-2 text-2xl font-extrabold text-slate-900">
@@ -1741,7 +1786,7 @@ onUnmounted(() => {
       </div>
     </BaseModal>
 
-    <BaseModal v-model="nameSearchModalOpen" title="Cari Barang Berdasarkan Nama (F4)" max-width="max-w-2xl">
+    <BaseModal v-model="nameSearchModalOpen" title="Cari Barang Berdasarkan Nama (F3)" max-width="max-w-2xl">
       <div class="space-y-3" @keydown="handleNameSearchKeyDown">
         <div>
           <label for="cari-nama-barang" class="sr-only">Ketik nama barang</label>
