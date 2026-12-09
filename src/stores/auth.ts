@@ -71,14 +71,14 @@ export const useAuthStore = defineStore('auth', () => {
 
   function hasAccess(path: string): boolean {
     if (!activeRole.value) return false
+    if (path === '/menu') return true
     if (activeRole.value.role_type === 'admin') return true
     return activeRole.value.allowed_menus.includes(path)
   }
 
   function getDefaultRoute(): string {
     if (!activeRole.value) return '/pilih-role'
-    if (activeRole.value.role_type === 'admin') return '/'
-    return activeRole.value.allowed_menus[0] ?? '/'
+    return '/menu'
   }
 
   async function init(): Promise<void> {

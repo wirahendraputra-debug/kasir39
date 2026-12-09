@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '@/views/HomeView.vue'
 import CashierView from '@/views/CashierView.vue'
+import MenuView from '@/views/MenuView.vue'
 import LoginView from '@/views/LoginView.vue'
 import SelectRoleView from '@/views/SelectRoleView.vue'
 import CategoriesView from '@/views/CategoriesView.vue'
@@ -29,6 +30,12 @@ const router = createRouter({
       name: 'pilih-role',
       component: SelectRoleView,
       meta: { title: 'Pilih Role', hideLayout: true },
+    },
+    {
+      path: '/menu',
+      name: 'menu',
+      component: MenuView,
+      meta: { title: 'Menu Utama' },
     },
     {
       path: '/',
