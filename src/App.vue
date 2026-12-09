@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { RouterView, useRoute } from 'vue-router'
+import ToastContainer from '@/components/ToastContainer.vue'
 import AppLayout from '@/layouts/AppLayout.vue'
 
 const route = useRoute()
@@ -10,4 +11,5 @@ const route = useRoute()
   <AppLayout v-else>
     <RouterView />
   </AppLayout>
+  <ToastContainer />
 </template>

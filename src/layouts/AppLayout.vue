@@ -34,7 +34,7 @@ const mainRef = ref<HTMLElement | null>(null)
 const isOnMenuPage = computed(() => route.path === '/menu')
 
 const defaultHints: ShortcutHint[] = [
-  { keys: 'Alt+M', label: 'Menu Utama', action: () => goToMenu() },
+  { keys: 'F10 / Alt+M', label: 'Menu Utama', action: () => goToMenu() },
   { keys: '↑ / ↓', label: 'Pilih Baris' },
   { keys: 'Enter', label: 'Buka / Simpan' },
   { keys: 'F2', label: 'Tambah' },
@@ -59,13 +59,13 @@ async function handleSwitchRole() {
   await router.replace('/pilih-role')
 }
 
-async function handleLogout() {
-  await authStore.signOut()
-  await router.replace('/login')
-}
-
 const { activeHints } = useKeyboardShortcuts(
   [
+    {
+      key: 'F10',
+      label: 'Menu Utama',
+      handler: () => goToMenu(),
+    },
     {
       key: 'm',
       alt: true,
@@ -85,8 +85,8 @@ const { activeHints } = useKeyboardShortcuts(
 const displayHints = computed<ShortcutHint[]>(() => {
   const base = activeHints.value.length > 0 ? activeHints.value : defaultHints
   if (isOnMenuPage.value) return base
-  const filtered = base.filter((h) => h.keys !== 'Alt+M')
-  return [{ keys: 'Alt+M', label: 'Menu Utama', action: () => goToMenu() }, ...filtered]
+  const filtered = base.filter((h) => h.keys !== 'Alt+M' && h.keys !== 'F10 / Alt+M')
+  return [{ keys: 'F10 / Alt+M', label: 'Menu Utama', action: () => goToMenu() }, ...filtered]
 })
 </script>
 
@@ -110,7 +110,7 @@ const displayHints = computed<ShortcutHint[]>(() => {
         >
           <span>← Menu Utama</span>
           <kbd class="rounded bg-slate-900/70 px-1 py-0.5 font-mono text-[10px] text-slate-300">
-            Alt+M
+            F10
           </kbd>
         </button>
 
@@ -145,18 +145,16 @@ const displayHints = computed<ShortcutHint[]>(() => {
         </span>
         <button
           type="button"
-          class="rounded-md border border-slate-600 bg-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-600"
+          class="inline-flex items-center gap-1.5 rounded-md border border-slate-600 bg-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-600"
           @click="handleSwitchRole"
         >
-          Ganti Role
-        </button>
-        <button
-          type="button"
-          :disabled="authStore.loading"
-          class="rounded-md border border-slate-600 bg-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-600 disabled:opacity-60"
-          @click="handleLogout"
-        >
-          Keluar
+          <span>Ganti Role</span>
+          <kbd
+            v-if="isOnMenuPage"
+            class="rounded bg-slate-900/70 px-1 py-0.5 font-mono text-[10px] text-slate-300"
+          >
+            Esc
+          </kbd>
         </button>
       </div>
     </header>

@@ -2,7 +2,9 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
+import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
+import { fetchAllPages } from '@/utils/supabasePagination'
 
 interface MenuCard {
   to: string
@@ -101,6 +103,58 @@ const authStore = useAuthStore()
 
 const selectedIndex = ref(0)
 const cardRefs = ref<HTMLButtonElement[]>([])
+const todaySalesTotal = ref(0)
+const todaySalesCount = ref(0)
+const loadingTodaySales = ref(true)
+
+function getMakassarToday(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Makassar',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date())
+}
+
+function addDaysToYmd(ymd: string, days: number): string {
+  const [y, m, d] = ymd.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d + days))
+  return dt.toISOString().slice(0, 10)
+}
+
+function formatCurrency(value: number): string {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(value)
+}
+
+async function fetchTodaySales() {
+  loadingTodaySales.value = true
+  const today = getMakassarToday()
+  const startIso = `${today}T00:00:00+08:00`
+  const endIso = `${addDaysToYmd(today, 1)}T00:00:00+08:00`
+
+  try {
+    const rows = await fetchAllPages<{ total: number }>((from, to) =>
+      supabase
+        .from('sales')
+        .select('total')
+        .eq('status', 'completed')
+        .gte('created_at', startIso)
+        .lt('created_at', endIso)
+        .range(from, to)
+    )
+    todaySalesCount.value = rows.length
+    todaySalesTotal.value = rows.reduce((sum, r) => sum + Number(r.total), 0)
+  } catch {
+    todaySalesTotal.value = 0
+    todaySalesCount.value = 0
+  } finally {
+    loadingTodaySales.value = false
+  }
+}
 
 const visibleMenus = computed(() =>
   ALL_MENUS.filter((item) => authStore.hasAccess(item.to))
@@ -122,6 +176,11 @@ function focusCard(index: number) {
 
 function openMenu(to: string) {
   router.push(to)
+}
+
+async function handleSwitchRole() {
+  authStore.setActiveRole(null)
+  await router.replace('/pilih-role')
 }
 
 useKeyboardShortcuts(
@@ -154,30 +213,55 @@ useKeyboardShortcuts(
         if (chosen) openMenu(chosen.to)
       },
     },
+    {
+      key: 'Escape',
+      label: 'Ganti Role',
+      handler: () => handleSwitchRole(),
+    },
   ],
   [
     { keys: '↑ ↓ ← →', label: 'Pilih Menu' },
     { keys: 'Enter', label: 'Buka Menu' },
     { keys: 'Alt+1..0', label: 'Buka Cepat' },
+    { keys: 'Esc', label: 'Ganti Role', action: () => handleSwitchRole() },
   ]
 )
 
 onMounted(() => {
   focusCard(0)
+  fetchTodaySales()
 })
 </script>
 
 <template>
   <section class="mx-auto max-w-5xl space-y-5">
-    <div>
-      <h2 class="text-xl font-bold text-slate-900">Menu Utama</h2>
-      <p class="text-xs text-slate-600">
-        Pilih menu di bawah untuk mulai bekerja. Tekan
-        <kbd class="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[11px]">
-          Alt+M
-        </kbd>
-        dari halaman mana saja untuk kembali ke sini.
-      </p>
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h2 class="text-xl font-bold text-slate-900">Menu Utama</h2>
+        <p class="text-xs text-slate-600">
+          Pilih menu di bawah untuk mulai bekerja. Tekan
+          <kbd class="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[11px]">
+            F10
+          </kbd>
+          atau
+          <kbd class="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[11px]">
+            Alt+M
+          </kbd>
+          dari halaman mana saja untuk kembali ke sini.
+        </p>
+      </div>
+
+      <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-right shadow-sm">
+        <div class="text-[11px] font-medium text-emerald-800">
+          Penjualan Hari Ini ({{ getMakassarToday() }})
+        </div>
+        <div class="text-lg font-extrabold text-emerald-700">
+          {{ loadingTodaySales ? 'Memuat...' : formatCurrency(todaySalesTotal) }}
+        </div>
+        <div v-if="!loadingTodaySales" class="text-[11px] text-emerald-700">
+          {{ todaySalesCount }} transaksi selesai
+        </div>
+      </div>
     </div>
 
     <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">

@@ -12,6 +12,7 @@ interface AppRoleRow {
   role_type: 'admin' | 'cashier'
   pin_code: string
   allowed_menus: string[]
+  can_void_sale: boolean
   is_active: boolean
   created_at: string
 }
@@ -53,6 +54,7 @@ const formName = ref('')
 const formType = ref<'admin' | 'cashier'>('cashier')
 const formPin = ref('')
 const formMenus = ref<string[]>(['/'])
+const formCanVoidSale = ref(false)
 const formError = ref('')
 const saving = ref(false)
 
@@ -88,12 +90,12 @@ watch(filteredRoles, (list) => {
   }
 })
 
-function formatMenusLabel(paths: string[], type: 'admin' | 'cashier'): string {
-  if (type === 'admin') return 'Semua Menu'
+function formatMenusLabel(paths: string[], type: 'admin' | 'cashier', canVoid: boolean): string {
+  if (type === 'admin') return 'Semua Menu + Hapus Transaksi'
   if (!paths || paths.length === 0) return '-'
-  return paths
-    .map((p) => MENU_OPTIONS.find((m) => m.path === p)?.label ?? p)
-    .join(', ')
+  const labels = paths.map((p) => MENU_OPTIONS.find((m) => m.path === p)?.label ?? p)
+  if (canVoid) labels.push('Hapus Transaksi')
+  return labels.join(', ')
 }
 
 async function fetchRoles() {
@@ -102,7 +104,7 @@ async function fetchRoles() {
   try {
     const { data, error } = await supabase
       .from('app_roles')
-      .select('id, name, role_type, pin_code, allowed_menus, is_active, created_at')
+      .select('id, name, role_type, pin_code, allowed_menus, can_void_sale, is_active, created_at')
       .order('role_type', { ascending: false })
       .order('name', { ascending: true })
 
@@ -137,6 +139,7 @@ function openCreateModal() {
   formType.value = 'cashier'
   formPin.value = ''
   formMenus.value = ['/', '/riwayat']
+  formCanVoidSale.value = false
   formError.value = ''
   formModalOpen.value = true
 }
@@ -147,6 +150,7 @@ function openEditModal(role: AppRoleRow) {
   formType.value = role.role_type
   formPin.value = role.pin_code
   formMenus.value = [...(role.allowed_menus ?? [])]
+  formCanVoidSale.value = Boolean(role.can_void_sale)
   formError.value = ''
   formModalOpen.value = true
 }
@@ -195,11 +199,14 @@ async function saveRole() {
   saving.value = true
   formError.value = ''
 
+  const canVoidToSave = formType.value === 'admin' ? true : formCanVoidSale.value
+
   const payload = {
     name: trimmedName,
     role_type: formType.value,
     pin_code: trimmedPin,
     allowed_menus: menusToSave,
+    can_void_sale: canVoidToSave,
   }
 
   try {
@@ -221,6 +228,7 @@ async function saveRole() {
           name: trimmedName,
           role_type: formType.value,
           allowed_menus: menusToSave,
+          can_void_sale: canVoidToSave,
         })
       }
     } else {
@@ -422,7 +430,7 @@ onMounted(async () => {
 
       <template #cell-allowed_menus="{ row }">
         <span class="text-xs text-slate-600">
-          {{ formatMenusLabel(row.allowed_menus, row.role_type) }}
+          {{ formatMenusLabel(row.allowed_menus, row.role_type, row.can_void_sale) }}
         </span>
       </template>
 
@@ -520,23 +528,34 @@ onMounted(async () => {
           />
         </div>
 
-        <div v-if="formType === 'cashier'">
-          <span class="block text-sm font-medium text-slate-700">Hak Akses Menu</span>
-          <div class="mt-2 grid grid-cols-2 gap-2 rounded-md border border-slate-200 bg-slate-50 p-3">
-            <label
-              v-for="m in MENU_OPTIONS"
-              :key="m.path"
-              class="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-800"
-            >
-              <input
-                type="checkbox"
-                :checked="formMenus.includes(m.path)"
-                class="h-4 w-4 rounded border-slate-300 text-blue-600"
-                @change="toggleMenuPath(m.path)"
-              />
-              {{ m.label }}
-            </label>
+        <div v-if="formType === 'cashier'" class="space-y-3">
+          <div>
+            <span class="block text-sm font-medium text-slate-700">Hak Akses Menu</span>
+            <div class="mt-2 grid grid-cols-2 gap-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+              <label
+                v-for="m in MENU_OPTIONS"
+                :key="m.path"
+                class="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-800"
+              >
+                <input
+                  type="checkbox"
+                  :checked="formMenus.includes(m.path)"
+                  class="h-4 w-4 rounded border-slate-300 text-blue-600"
+                  @change="toggleMenuPath(m.path)"
+                />
+                {{ m.label }}
+              </label>
+            </div>
           </div>
+
+          <label class="flex cursor-pointer items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+            <input
+              v-model="formCanVoidSale"
+              type="checkbox"
+              class="h-4 w-4 rounded border-amber-400 text-amber-600"
+            />
+            Boleh Hapus / Batalkan Transaksi tanpa PIN Admin
+          </label>
         </div>
 
         <div v-else class="rounded-md bg-purple-50 px-3 py-2 text-xs text-purple-800">

@@ -3,9 +3,11 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import BaseModal from '@/components/BaseModal.vue'
 import Receipt58mmModal from '@/components/Receipt58mmModal.vue'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
+import { useToast } from '@/composables/useToast'
 import { supabase } from '@/lib/supabase'
+import { useAuthStore } from '@/stores/auth'
 import type { Product } from '@/types/product'
-import type { CashierSession, ReceiptData } from '@/types/sale'
+import type { CashierSession, ReceiptData, SaleItemRecord, SaleRecord } from '@/types/sale'
 
 interface CartUnitOption {
   unitId: string | null
@@ -67,9 +69,36 @@ const editSessionCash = ref(0)
 const editSessionError = ref('')
 const savingEditSession = ref(false)
 
+// Modal Riwayat Transaksi Tanggal Aktif (F7)
+const historyModalOpen = ref(false)
+const historySales = ref<SaleRecord[]>([])
+const loadingHistory = ref(false)
+const historyError = ref('')
+const historySelectedIndex = ref(0)
+const historyRowRefs = ref<HTMLTableRowElement[]>([])
+const voidingSaleId = ref('')
+
+// Modal PIN Admin / Hapus Sebagian Qty untuk transaksi atau item
+const adminPinModalOpen = ref(false)
+const pendingVoidSale = ref<SaleRecord | null>(null)
+const pendingVoidItem = ref<SaleItemRecord | null>(null)
+const voidItemQty = ref(1)
+const adminPinInput = ref('')
+const voidAdminPinEl = ref<HTMLInputElement | null>(null)
+const adminPinError = ref('')
+const verifyingAdminPin = ref(false)
+
+// Modal Detail Transaksi (Enter di Riwayat F7)
+const saleDetailModalOpen = ref(false)
+const detailSale = ref<SaleRecord | null>(null)
+const detailItemIndex = ref(0)
+const detailError = ref('')
+const deletingDetailItemId = ref('')
+
 const requestId = ref(crypto.randomUUID())
 const cart = ref<CartItem[]>([])
 const selectedCartIndex = ref(0)
+const pendingQty = ref(1)
 
 const scanQuery = ref('')
 const searchResults = ref<Product[]>([])
@@ -83,6 +112,25 @@ const pageError = ref('')
 const lastSaleSuccess = ref<SaleSuccessInfo | null>(null)
 const lastSaleReceipt = ref<ReceiptData | null>(null)
 const receiptModalOpen = ref(false)
+const authStore = useAuthStore()
+const { showToast } = useToast()
+
+watch(pageError, (msg) => {
+  if (msg) {
+    showToast(msg, 'error')
+    pageError.value = ''
+  }
+})
+
+watch(lastSaleSuccess, (info) => {
+  if (info) {
+    showToast(
+      `Transaksi ${info.number} berhasil! Kembalian: ${formatCurrency(info.change)}`,
+      'success',
+      5000
+    )
+  }
+})
 
 // Modal pembayaran (F9)
 const payModalOpen = ref(false)
@@ -101,7 +149,10 @@ const isAnyModalOpen = computed(
     deleteModalOpen.value ||
     receiptModalOpen.value ||
     closeModalOpen.value ||
-    editSessionModalOpen.value
+    editSessionModalOpen.value ||
+    historyModalOpen.value ||
+    saleDetailModalOpen.value ||
+    adminPinModalOpen.value
 )
 
 const isStaleSession = computed(
@@ -135,6 +186,22 @@ function setQtyRef(el: unknown, index: number) {
   }
 }
 
+async function fetchSessionSalesTotal() {
+  if (!activeSession.value) {
+    sessionSalesTotal.value = 0
+    return
+  }
+  const { data, error } = await supabase
+    .from('sales')
+    .select('total')
+    .eq('session_id', activeSession.value.id)
+    .eq('status', 'completed')
+
+  if (!error) {
+    sessionSalesTotal.value = (data ?? []).reduce((sum, row) => sum + Number(row.total), 0)
+  }
+}
+
 async function fetchActiveSession() {
   loadingSession.value = true
   openError.value = ''
@@ -159,6 +226,7 @@ async function fetchActiveSession() {
         opening_cash: Number(data.opening_cash),
         closing_cash: data.closing_cash === null ? null : Number(data.closing_cash),
       }
+      await fetchSessionSalesTotal()
       await focusScanInput()
     } else {
       activeSession.value = null
@@ -211,6 +279,7 @@ async function handleOpenCashier() {
       opening_cash: Number(data.opening_cash),
       closing_cash: null,
     }
+    sessionSalesTotal.value = 0
     await focusScanInput()
   } catch {
     openError.value = 'Gagal terhubung ke server. Periksa koneksi internet Anda.'
@@ -338,6 +407,303 @@ async function handleSaveEditSession() {
   }
 }
 
+function addDaysToYmd(ymd: string, days: number): string {
+  const [y, m, d] = ymd.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d + days))
+  return dt.toISOString().slice(0, 10)
+}
+
+function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+async function fetchSessionHistory() {
+  if (!activeSession.value) return
+  loadingHistory.value = true
+  historyError.value = ''
+
+  const txDate = activeSession.value.transaction_date
+  const startIso = `${txDate}T00:00:00+08:00`
+  const endIso = `${addDaysToYmd(txDate, 1)}T00:00:00+08:00`
+
+  try {
+    const { data, error } = await supabase
+      .from('sales')
+      .select(
+        'id, number, total, paid, change, status, void_reason, voided_at, created_at, sale_items(id, product_id, qty, price, buy_price, products(code, name, unit))'
+      )
+      .or(
+        `transaction_date.eq.${txDate},and(transaction_date.is.null,created_at.gte.${startIso},created_at.lt.${endIso})`
+      )
+      .order('created_at', { ascending: false })
+      .limit(100)
+
+    if (error) {
+      historyError.value = 'Gagal memuat riwayat transaksi.'
+      return
+    }
+
+    historySales.value = (data ?? []).map((row) => ({
+      ...row,
+      total: Number(row.total),
+      paid: Number(row.paid),
+      change: Number(row.change),
+      sale_items: (row.sale_items ?? []).map((item) => ({
+        ...item,
+        qty: Number(item.qty),
+        price: Number(item.price),
+        buy_price: Number(item.buy_price),
+        products: Array.isArray(item.products) ? item.products[0] ?? null : item.products,
+      })),
+    }))
+    historySelectedIndex.value = historySales.value.length > 0 ? 0 : -1
+  } catch {
+    historyError.value = 'Gagal terhubung ke server.'
+  } finally {
+    loadingHistory.value = false
+  }
+}
+
+async function openHistoryModal() {
+  if (!activeSession.value) return
+  historyModalOpen.value = true
+  await fetchSessionHistory()
+}
+
+function openSaleDetailModal(sale: SaleRecord) {
+  detailSale.value = sale
+  detailItemIndex.value = (sale.sale_items?.length ?? 0) > 0 ? 0 : -1
+  detailError.value = ''
+  saleDetailModalOpen.value = true
+}
+
+function reprintFromHistory(sale: SaleRecord) {
+  lastSaleReceipt.value = {
+    number: sale.number,
+    createdAt: sale.created_at,
+    status: sale.status,
+    voidReason: sale.void_reason,
+    total: sale.total,
+    paid: sale.paid,
+    change: sale.change,
+    items: (sale.sale_items ?? []).map((item) => ({
+      name: item.products?.name ?? 'Produk',
+      qty: item.qty,
+      unit: item.products?.unit ?? 'pcs',
+      price: item.price,
+      subtotal: Number((item.qty * item.price).toFixed(2)),
+    })),
+  }
+  saleDetailModalOpen.value = false
+  historyModalOpen.value = false
+  nextTick(() => {
+    receiptModalOpen.value = true
+  })
+}
+
+async function executeVoidSaleFromHistory(sale: SaleRecord) {
+  if (sale.status === 'void' || voidingSaleId.value) return
+  voidingSaleId.value = sale.id
+  historyError.value = ''
+
+  try {
+    const { error } = await supabase.rpc('void_sale', {
+      p_sale_id: sale.id,
+      p_reason: 'Dibatalkan dari kasir (F7)',
+    })
+
+    if (error) {
+      historyError.value = error.message || 'Gagal membatalkan transaksi.'
+      return
+    }
+
+    showToast(`Transaksi ${sale.number} dibatalkan dan stok dikembalikan.`, 'success')
+    await Promise.all([fetchSessionHistory(), fetchSessionSalesTotal()])
+    if (detailSale.value?.id === sale.id) {
+      detailSale.value = historySales.value.find((s) => s.id === sale.id) ?? null
+    }
+  } catch {
+    historyError.value = 'Gagal terhubung ke server.'
+  } finally {
+    voidingSaleId.value = ''
+  }
+}
+
+async function executeVoidSaleItem(sale: SaleRecord, item: SaleItemRecord, qtyToRemove: number) {
+  if (sale.status === 'void' || deletingDetailItemId.value) return
+  deletingDetailItemId.value = item.id
+  detailError.value = ''
+
+  try {
+    const { error } = await supabase.rpc('void_sale_item', {
+      p_sale_id: sale.id,
+      p_sale_item_id: item.id,
+      p_qty: qtyToRemove,
+      p_reason: 'Hapus item dari kasir (F7)',
+    })
+
+    if (error) {
+      detailError.value = error.message || 'Gagal menghapus item transaksi.'
+      return
+    }
+
+    showToast(
+      `Berhasil menghapus ${qtyToRemove} "${item.products?.name ?? 'Produk'}" dari ${sale.number} dan stok dikembalikan.`,
+      'success'
+    )
+    await Promise.all([fetchSessionHistory(), fetchSessionSalesTotal()])
+    const updated = historySales.value.find((s) => s.id === sale.id) ?? null
+    detailSale.value = updated
+    if (updated) {
+      const len = updated.sale_items?.length ?? 0
+      detailItemIndex.value = len === 0 ? -1 : Math.min(detailItemIndex.value, len - 1)
+    }
+  } catch {
+    detailError.value = 'Gagal terhubung ke server.'
+  } finally {
+    deletingDetailItemId.value = ''
+  }
+}
+
+function requestVoidSaleItem(sale: SaleRecord, item: SaleItemRecord) {
+  if (sale.status === 'void' || deletingDetailItemId.value) return
+  pendingVoidSale.value = sale
+  pendingVoidItem.value = item
+  voidItemQty.value = item.qty > 1 ? 1 : item.qty
+  adminPinInput.value = ''
+  adminPinError.value = ''
+  adminPinModalOpen.value = true
+}
+
+function voidSaleFromHistory(sale: SaleRecord) {
+  if (sale.status === 'void' || voidingSaleId.value) return
+  if (authStore.canVoidSale) {
+    executeVoidSaleFromHistory(sale)
+    return
+  }
+  pendingVoidSale.value = sale
+  pendingVoidItem.value = null
+  voidItemQty.value = 1
+  adminPinInput.value = ''
+  adminPinError.value = ''
+  adminPinModalOpen.value = true
+}
+
+function handleVoidQtyEnter(event: KeyboardEvent) {
+  if (!authStore.canVoidSale) {
+    event.preventDefault()
+    voidAdminPinEl.value?.focus()
+  }
+}
+
+async function submitAdminPinForVoid() {
+  if (!pendingVoidSale.value || verifyingAdminPin.value) return
+  adminPinError.value = ''
+
+  if (pendingVoidItem.value) {
+    const q = Number(voidItemQty.value)
+    if (Number.isNaN(q) || q <= 0 || q > pendingVoidItem.value.qty) {
+      adminPinError.value = `Jumlah harus antara 1 sampai ${pendingVoidItem.value.qty}.`
+      return
+    }
+  }
+
+  if (!authStore.canVoidSale) {
+    const pin = adminPinInput.value.trim()
+    if (!pin) {
+      adminPinError.value = 'PIN Admin wajib diisi.'
+      return
+    }
+  }
+
+  verifyingAdminPin.value = true
+  try {
+    if (!authStore.canVoidSale) {
+      const { error } = await supabase.rpc('verify_admin_pin', { p_pin: adminPinInput.value.trim() })
+      if (error) {
+        adminPinError.value = error.message || 'PIN Admin salah.'
+        adminPinInput.value = ''
+        return
+      }
+    }
+
+    const sale = pendingVoidSale.value
+    const item = pendingVoidItem.value
+    const qtyToRemove = Number(voidItemQty.value)
+    adminPinModalOpen.value = false
+    pendingVoidSale.value = null
+    pendingVoidItem.value = null
+    if (item) {
+      await executeVoidSaleItem(sale, item, qtyToRemove)
+    } else {
+      await executeVoidSaleFromHistory(sale)
+    }
+  } catch {
+    adminPinError.value = 'Gagal terhubung ke server.'
+  } finally {
+    verifyingAdminPin.value = false
+  }
+}
+
+function handleDetailKeyDown(event: KeyboardEvent) {
+  const items = detailSale.value?.sale_items ?? []
+  if (items.length === 0) return
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    detailItemIndex.value = Math.min(detailItemIndex.value + 1, items.length - 1)
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    detailItemIndex.value = Math.max(detailItemIndex.value - 1, 0)
+  } else if (event.key === 'Delete' && detailSale.value?.status === 'completed') {
+    const selectedItem = items[detailItemIndex.value]
+    if (selectedItem) {
+      event.preventDefault()
+      requestVoidSaleItem(detailSale.value, selectedItem)
+    }
+  }
+}
+
+function setHistoryRowRef(el: unknown, index: number) {
+  if (el instanceof HTMLTableRowElement) {
+    historyRowRefs.value[index] = el
+  }
+}
+
+watch(historySelectedIndex, async (idx) => {
+  if (idx < 0 || idx >= historySales.value.length) return
+  await nextTick()
+  historyRowRefs.value[idx]?.scrollIntoView({ block: 'nearest' })
+})
+
+function handleHistoryKeyDown(event: KeyboardEvent) {
+  if (historySales.value.length === 0) return
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    historySelectedIndex.value = Math.min(
+      historySelectedIndex.value + 1,
+      historySales.value.length - 1
+    )
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    historySelectedIndex.value = Math.max(historySelectedIndex.value - 1, 0)
+  } else if (event.key === 'Enter') {
+    const selected = historySales.value[historySelectedIndex.value]
+    if (selected && !(event.target instanceof HTMLButtonElement)) {
+      event.preventDefault()
+      openSaleDetailModal(selected)
+    }
+  } else if (event.key === 'Delete') {
+    const selected = historySales.value[historySelectedIndex.value]
+    if (selected && selected.status === 'completed') {
+      event.preventDefault()
+      voidSaleFromHistory(selected)
+    }
+  }
+}
+
 async function focusScanInput() {
   await nextTick()
   scanInput.value?.focus()
@@ -369,7 +735,34 @@ function mapProductRow(row: Record<string, unknown>): Product {
   }
 }
 
-async function searchProducts(keyword: string): Promise<Product[]> {
+function parseOnlyQtyCommand(raw: string): number | null {
+  const trimmed = raw.trim()
+  const match = trimmed.match(
+    /^(?:\+(\d+(?:[.,]\d+)?)|(\d+(?:[.,]\d+)?)\s*[*xX]|\*(\d+(?:[.,]\d+)?))$/
+  )
+  if (!match) return null
+  const numStr = (match[1] ?? match[2] ?? match[3] ?? '').replace(',', '.')
+  const num = Number(numStr)
+  return !Number.isNaN(num) && num > 0 ? num : null
+}
+
+function parseQtyAndKeyword(raw: string): { qty: number | null; keyword: string } {
+  const trimmed = raw.trim()
+  const match = trimmed.match(/^(?:\+(\d+(?:[.,]\d+)?)\s+|(\d+(?:[.,]\d+)?)\s*[*xX]\s*)(.+)$/)
+  if (!match) {
+    return { qty: null, keyword: trimmed }
+  }
+  const numStr = (match[1] ?? match[2] ?? '').replace(',', '.')
+  const num = Number(numStr)
+  const keyword = (match[3] ?? '').trim()
+  if (!Number.isNaN(num) && num > 0 && keyword) {
+    return { qty: num, keyword }
+  }
+  return { qty: null, keyword: trimmed }
+}
+
+async function searchProducts(rawInput: string): Promise<Product[]> {
+  const { keyword } = parseQtyAndKeyword(rawInput)
   const safeKeyword = keyword.replace(/[(),]/g, ' ').trim()
   if (!safeKeyword) {
     searchResults.value = []
@@ -408,7 +801,7 @@ async function searchProducts(keyword: string): Promise<Product[]> {
 
 watch(scanQuery, (val) => {
   if (searchTimer) clearTimeout(searchTimer)
-  if (!val.trim()) {
+  if (!val.trim() || parseOnlyQtyCommand(val) !== null) {
     searchResults.value = []
     searchSelectedIndex.value = 0
     return
@@ -418,21 +811,33 @@ watch(scanQuery, (val) => {
   }, 180)
 })
 
-async function addProductToCart(product: Product) {
+async function addProductToCart(product: Product, overrideQty?: number) {
   pageError.value = ''
-  if (product.stock <= 0) {
-    pageError.value = `Stok "${product.name}" kosong (0 ${product.unit}).`
-    scanQuery.value = ''
-    searchResults.value = []
-    await focusScanInput()
-    return
-  }
+
+  const parsedFromQuery = parseQtyAndKeyword(scanQuery.value)
+  const qtyToAdd =
+    overrideQty ??
+    parsedFromQuery.qty ??
+    (Number(pendingQty.value) > 0 ? Number(pendingQty.value) : 1)
 
   const existingIdx = cart.value.findIndex(
     (item) => item.productId === product.id && item.selectedUnitId === null
   )
+  const nextQty =
+    existingIdx >= 0
+      ? Number((cart.value[existingIdx].qty + qtyToAdd).toFixed(2))
+      : qtyToAdd
+
+  if (product.stock <= 0 || nextQty > product.stock) {
+    showToast(
+      `Perhatian: Stok "${product.name}" saat ini ${product.stock} ${product.unit} (stok akan menjadi minus).`,
+      'info',
+      4500
+    )
+  }
+
   if (existingIdx >= 0) {
-    cart.value[existingIdx].qty += 1
+    cart.value[existingIdx].qty = nextQty
     selectedCartIndex.value = existingIdx
   } else {
     const unitOptions: CartUnitOption[] = [
@@ -469,13 +874,14 @@ async function addProductToCart(product: Product) {
       unitOptions,
       selectedUnitId: null,
       unitPrice: product.sell_price,
-      qty: 1,
+      qty: qtyToAdd,
     })
     selectedCartIndex.value = cart.value.length - 1
   }
 
   scanQuery.value = ''
   searchResults.value = []
+  pendingQty.value = 1
   await focusScanInput()
 }
 
@@ -512,11 +918,20 @@ async function handleScanKeyDown(event: KeyboardEvent) {
 
   if (event.key === 'Enter') {
     event.preventDefault()
-    const keyword = scanQuery.value.trim()
-    if (!keyword) {
+    const raw = scanQuery.value.trim()
+    if (!raw) {
       if (cart.value.length > 0) {
         openPayModal()
       }
+      return
+    }
+
+    const onlyQty = parseOnlyQtyCommand(raw)
+    if (onlyQty !== null) {
+      pendingQty.value = onlyQty
+      scanQuery.value = ''
+      searchResults.value = []
+      await focusScanInput()
       return
     }
 
@@ -525,23 +940,25 @@ async function handleScanKeyDown(event: KeyboardEvent) {
       searchTimer = null
     }
 
+    const { qty: prefixQty, keyword } = parseQtyAndKeyword(raw)
+
     // Jika hasil pencarian sudah ada dan exact match atau dipilih
     let results = searchResults.value
     if (results.length === 0) {
-      results = await searchProducts(keyword)
+      results = await searchProducts(raw)
     }
 
     const exactCodeMatch = results.find(
       (p) => p.code.trim().toLowerCase() === keyword.toLowerCase()
     )
     if (exactCodeMatch) {
-      await addProductToCart(exactCodeMatch)
+      await addProductToCart(exactCodeMatch, prefixQty ?? undefined)
       return
     }
 
     const chosen = results[searchSelectedIndex.value]
     if (chosen) {
-      await addProductToCart(chosen)
+      await addProductToCart(chosen, prefixQty ?? undefined)
     } else {
       pageError.value = `Produk dengan kode/nama "${keyword}" tidak ditemukan.`
       scanInput.value?.select()
@@ -664,6 +1081,7 @@ async function submitPayment() {
     selectedCartIndex.value = -1
     requestId.value = crypto.randomUUID()
     payModalOpen.value = false
+    await fetchSessionSalesTotal()
     await nextTick()
     receiptModalOpen.value = true
   } catch {
@@ -688,6 +1106,12 @@ watch(deleteModalOpen, (open) => {
 })
 
 watch(receiptModalOpen, (open) => {
+  if (!open) {
+    focusScanInput()
+  }
+})
+
+watch(historyModalOpen, (open) => {
   if (!open) {
     focusScanInput()
   }
@@ -732,6 +1156,13 @@ useKeyboardShortcuts(
       },
     },
     {
+      key: 'F7',
+      label: 'Riwayat Hari Ini',
+      handler: () => {
+        if (activeSession.value && !isAnyModalOpen.value) openHistoryModal()
+      },
+    },
+    {
       key: 'F8',
       label: 'Tutup Kasir',
       handler: () => {
@@ -771,6 +1202,7 @@ useKeyboardShortcuts(
         if (!isAnyModalOpen.value) {
           searchResults.value = []
           scanQuery.value = ''
+          pendingQty.value = 1
           focusScanInput()
         }
       },
@@ -816,6 +1248,13 @@ useKeyboardShortcuts(
       label: 'Ubah Tgl/Modal',
       action: () => {
         if (activeSession.value && !isAnyModalOpen.value) openEditSessionModal()
+      },
+    },
+    {
+      keys: 'F7',
+      label: 'Riwayat',
+      action: () => {
+        if (activeSession.value && !isAnyModalOpen.value) openHistoryModal()
       },
     },
     {
@@ -920,7 +1359,8 @@ onUnmounted(() => {
           <h2 class="text-xl font-bold text-slate-900">Kasir</h2>
           <span class="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-800">
             Tanggal: {{ activeSession.transaction_date }} · Modal Awal:
-            {{ formatCurrency(activeSession.opening_cash) }}
+            {{ formatCurrency(activeSession.opening_cash) }} · Penjualan:
+            <strong class="text-emerald-700">{{ formatCurrency(sessionSalesTotal) }}</strong>
           </span>
         </div>
         <p class="text-xs text-slate-600">
@@ -936,6 +1376,13 @@ onUnmounted(() => {
           @click="openEditSessionModal"
         >
           Ubah Tanggal / Modal (F6)
+        </button>
+        <button
+          type="button"
+          class="rounded-md border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+          @click="openHistoryModal"
+        >
+          Riwayat (F7)
         </button>
         <button
           type="button"
@@ -983,57 +1430,43 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div
-      v-if="pageError"
-      role="alert"
-      class="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
-    >
-      {{ pageError }}
-    </div>
-
-    <div
-      v-if="lastSaleSuccess"
-      role="status"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
-    >
-      <div>
-        Transaksi <strong>{{ lastSaleSuccess.number }}</strong> berhasil! Total:
-        <strong>{{ formatCurrency(lastSaleSuccess.total) }}</strong> · Bayar:
-        <strong>{{ formatCurrency(lastSaleSuccess.paid) }}</strong> · Kembalian:
-        <strong class="text-base text-emerald-700">
-          {{ formatCurrency(lastSaleSuccess.change) }}
-        </strong>
-      </div>
-      <div class="flex items-center gap-2">
-        <button
-          v-if="lastSaleReceipt"
-          type="button"
-          class="rounded border border-emerald-400 bg-white px-3 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-          @click="receiptModalOpen = true"
-        >
-          Cetak Struk
-        </button>
-        <button
-          type="button"
-          class="rounded border border-emerald-300 bg-white px-2 py-1 text-xs text-emerald-800 hover:bg-emerald-100"
-          @click="lastSaleSuccess = null; focusScanInput()"
-        >
-          Tutup
-        </button>
-      </div>
-    </div>
-
     <div class="relative">
-      <label for="kasir-scan" class="sr-only">Scan barcode atau cari produk</label>
-      <input
-        id="kasir-scan"
-        ref="scanInput"
-        v-model="scanQuery"
-        type="text"
-        placeholder="Scan barcode atau ketik nama produk lalu Enter... (F4)"
-        class="w-full rounded-lg border-2 border-blue-500 bg-white px-4 py-3 text-base font-medium text-slate-900 shadow-sm"
-        @keydown="handleScanKeyDown"
-      />
+      <div class="flex items-stretch gap-2">
+        <div class="w-24 shrink-0">
+          <label for="kasir-qty-awal" class="sr-only">Qty scan berikutnya</label>
+          <div class="flex h-full items-center rounded-lg border border-slate-300 bg-white px-2.5">
+            <span class="text-xs font-semibold text-slate-500">Qty</span>
+            <input
+              id="kasir-qty-awal"
+              v-model.number="pendingQty"
+              type="number"
+              min="0.01"
+              step="any"
+              class="w-full bg-transparent text-right text-base font-bold text-slate-900 focus:outline-none"
+              @keydown.enter.prevent="focusScanInput()"
+            />
+          </div>
+        </div>
+
+        <div class="relative flex-1">
+          <label for="kasir-scan" class="sr-only">Scan barcode atau cari produk</label>
+          <input
+            id="kasir-scan"
+            ref="scanInput"
+            v-model="scanQuery"
+            type="text"
+            placeholder="Scan barcode, ketik nama, atau +10 lalu Enter... (F4)"
+            class="w-full rounded-lg border-2 border-blue-500 bg-white px-4 py-3 text-base font-medium text-slate-900 shadow-sm"
+            @keydown="handleScanKeyDown"
+          />
+          <span
+            v-if="pendingQty !== 1"
+            class="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800"
+          >
+            Scan berikutnya: {{ pendingQty }}x
+          </span>
+        </div>
+      </div>
 
       <ul
         v-if="searchResults.length > 0"
@@ -1387,6 +1820,330 @@ onUnmounted(() => {
             class="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
           >
             {{ savingEditSession ? 'Menyimpan...' : 'Simpan Perubahan (Enter)' }}
+          </button>
+        </div>
+      </form>
+    </BaseModal>
+
+    <BaseModal
+      v-model="historyModalOpen"
+      :title="`Riwayat Transaksi (${activeSession.transaction_date})`"
+      max-width="max-w-3xl"
+    >
+      <div class="space-y-3 outline-none" tabindex="0" data-autofocus @keydown="handleHistoryKeyDown">
+        <div
+          v-if="historyError"
+          role="alert"
+          class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
+        >
+          {{ historyError }}
+        </div>
+
+        <div class="max-h-80 overflow-auto rounded-md border border-slate-200">
+          <table class="min-w-full divide-y divide-slate-200 text-xs">
+            <thead class="bg-slate-100 font-semibold text-slate-700">
+              <tr>
+                <th class="px-3 py-2 text-left">No. Struk</th>
+                <th class="px-3 py-2 text-left">Jam</th>
+                <th class="px-3 py-2 text-left">Item</th>
+                <th class="px-3 py-2 text-right">Total</th>
+                <th class="px-3 py-2 text-center">Status</th>
+                <th class="px-3 py-2 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200 bg-white">
+              <tr v-if="loadingHistory">
+                <td colspan="6" class="px-3 py-6 text-center text-slate-500">
+                  Memuat riwayat transaksi...
+                </td>
+              </tr>
+              <tr v-else-if="historySales.length === 0">
+                <td colspan="6" class="px-3 py-6 text-center text-slate-500">
+                  Belum ada transaksi pada tanggal {{ activeSession.transaction_date }}.
+                </td>
+              </tr>
+              <tr
+                v-for="(sale, idx) in historySales"
+                v-else
+                :key="sale.id"
+                :ref="(el) => setHistoryRowRef(el, idx)"
+                class="cursor-pointer"
+                :class="
+                  idx === historySelectedIndex
+                    ? 'bg-blue-50 ring-1 ring-inset ring-blue-500'
+                    : 'hover:bg-slate-50'
+                "
+                @click="historySelectedIndex = idx"
+              >
+                <td class="px-3 py-2 font-mono font-semibold text-slate-900">
+                  {{ sale.number }}
+                </td>
+                <td class="px-3 py-2 text-slate-600">{{ formatDateTime(sale.created_at) }}</td>
+                <td class="px-3 py-2 text-slate-700">
+                  {{
+                    (sale.sale_items ?? [])
+                      .map((it) => `${it.products?.name ?? 'Produk'} (${it.qty})`)
+                      .join(', ') || '-'
+                  }}
+                </td>
+                <td class="px-3 py-2 text-right font-semibold text-slate-900">
+                  {{ formatCurrency(sale.total) }}
+                </td>
+                <td class="px-3 py-2 text-center">
+                  <span
+                    class="inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium"
+                    :class="
+                      sale.status === 'void'
+                        ? 'bg-red-100 text-red-800'
+                        : 'bg-emerald-100 text-emerald-800'
+                    "
+                  >
+                    {{ sale.status === 'void' ? 'Batal' : 'Selesai' }}
+                  </span>
+                </td>
+                <td class="px-3 py-2 text-right">
+                  <div class="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      class="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                      @click.stop="openSaleDetailModal(sale)"
+                    >
+                      Detail
+                    </button>
+                    <button
+                      type="button"
+                      class="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                      @click.stop="reprintFromHistory(sale)"
+                    >
+                      Cetak
+                    </button>
+                    <button
+                      type="button"
+                      :disabled="sale.status === 'void' || voidingSaleId === sale.id"
+                      class="rounded border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-40"
+                      @click.stop="voidSaleFromHistory(sale)"
+                    >
+                      {{ voidingSaleId === sale.id ? 'Proses...' : 'Hapus / Batal' }}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <span>↑/↓: Pilih · Enter: Detail · Del: Hapus/Batalkan · Esc: Tutup</span>
+          <button
+            type="button"
+            class="rounded-md border border-slate-300 bg-white px-4 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+            @click="historyModalOpen = false"
+          >
+            Tutup (Esc)
+          </button>
+        </div>
+      </div>
+    </BaseModal>
+
+    <BaseModal
+      v-model="saleDetailModalOpen"
+      :title="`Detail Transaksi ${detailSale?.number ?? ''}`"
+      max-width="max-w-2xl"
+    >
+      <div
+        v-if="detailSale"
+        class="space-y-3 outline-none"
+        tabindex="0"
+        data-autofocus
+        @keydown="handleDetailKeyDown"
+      >
+        <div
+          v-if="detailError"
+          role="alert"
+          class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
+        >
+          {{ detailError }}
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-100 p-3 text-xs text-slate-700">
+          <div>
+            Jam: <strong>{{ formatDateTime(detailSale.created_at) }}</strong> · Status:
+            <strong :class="detailSale.status === 'void' ? 'text-red-700' : 'text-emerald-700'">
+              {{ detailSale.status === 'void' ? 'Batal' : 'Selesai' }}
+            </strong>
+          </div>
+          <div>
+            Total: <strong class="text-slate-900">{{ formatCurrency(detailSale.total) }}</strong> ·
+            Bayar: <strong>{{ formatCurrency(detailSale.paid) }}</strong> ·
+            Kembali: <strong>{{ formatCurrency(detailSale.change) }}</strong>
+          </div>
+        </div>
+
+        <div class="max-h-64 overflow-auto rounded-md border border-slate-200">
+          <table class="min-w-full divide-y divide-slate-200 text-xs">
+            <thead class="bg-slate-100 font-semibold text-slate-700">
+              <tr>
+                <th class="px-3 py-2 text-left">Produk</th>
+                <th class="px-3 py-2 text-right">Qty</th>
+                <th class="px-3 py-2 text-right">Harga</th>
+                <th class="px-3 py-2 text-right">Subtotal</th>
+                <th class="px-3 py-2 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200 bg-white">
+              <tr
+                v-for="(item, idx) in detailSale.sale_items ?? []"
+                :key="item.id"
+                class="cursor-pointer"
+                :class="
+                  idx === detailItemIndex
+                    ? 'bg-blue-50 ring-1 ring-inset ring-blue-500'
+                    : 'hover:bg-slate-50'
+                "
+                @click="detailItemIndex = idx"
+              >
+                <td class="px-3 py-2 font-medium text-slate-900">
+                  {{ item.products?.name ?? 'Produk' }}
+                </td>
+                <td class="px-3 py-2 text-right">
+                  {{ item.qty }} {{ item.products?.unit ?? '' }}
+                </td>
+                <td class="px-3 py-2 text-right">{{ formatCurrency(item.price) }}</td>
+                <td class="px-3 py-2 text-right font-semibold">
+                  {{ formatCurrency(item.qty * item.price) }}
+                </td>
+                <td class="px-3 py-2 text-right">
+                  <button
+                    type="button"
+                    :disabled="detailSale.status === 'void' || deletingDetailItemId === item.id"
+                    class="rounded border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-40"
+                    @click.stop="requestVoidSaleItem(detailSale, item)"
+                  >
+                    {{ deletingDetailItemId === item.id ? 'Proses...' : 'Hapus Item' }}
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <span class="text-xs text-slate-500">↑/↓: Pilih Item · Del: Hapus Item · Esc: Tutup</span>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              @click="reprintFromHistory(detailSale)"
+            >
+              Cetak Struk
+            </button>
+            <button
+              type="button"
+              :disabled="detailSale.status === 'void'"
+              class="rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-40"
+              @click="voidSaleFromHistory(detailSale)"
+            >
+              Batalkan Semua
+            </button>
+            <button
+              type="button"
+              class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              @click="saleDetailModalOpen = false"
+            >
+              Tutup (Esc)
+            </button>
+          </div>
+        </div>
+      </div>
+    </BaseModal>
+
+    <BaseModal
+      v-model="adminPinModalOpen"
+      :title="pendingVoidItem ? 'Hapus Item Transaksi' : 'Verifikasi PIN Admin'"
+    >
+      <form v-if="pendingVoidSale" class="space-y-4" @submit.prevent="submitAdminPinForVoid">
+        <div
+          v-if="adminPinError"
+          role="alert"
+          class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
+        >
+          {{ adminPinError }}
+        </div>
+
+        <p class="text-sm text-slate-700">
+          <template v-if="pendingVoidItem">
+            Hapus
+            <strong>{{ pendingVoidItem.products?.name ?? 'Produk' }}</strong>
+            (tersedia: {{ pendingVoidItem.qty }} {{ pendingVoidItem.products?.unit ?? '' }})
+            dari transaksi
+          </template>
+          <template v-else>Batalkan transaksi</template>
+          <strong class="font-mono text-slate-900"> {{ pendingVoidSale.number }}</strong>.
+        </p>
+
+        <div v-if="pendingVoidItem">
+          <div class="flex items-center justify-between">
+            <label for="hapus-qty-item" class="block text-sm font-medium text-slate-700">
+              Jumlah yang Dihapus
+            </label>
+            <button
+              type="button"
+              class="text-xs font-semibold text-blue-600 hover:underline"
+              @click="voidItemQty = pendingVoidItem.qty"
+            >
+              Hapus Semua ({{ pendingVoidItem.qty }})
+            </button>
+          </div>
+          <input
+            id="hapus-qty-item"
+            v-model.number="voidItemQty"
+            data-autofocus
+            type="number"
+            min="0.01"
+            :max="pendingVoidItem.qty"
+            step="any"
+            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-right text-lg font-bold text-slate-900"
+            @keydown.enter="handleVoidQtyEnter"
+          />
+        </div>
+
+        <div v-if="!authStore.canVoidSale">
+          <label for="kasir-void-pin" class="block text-sm font-medium text-slate-700">
+            PIN Admin <span class="text-red-600">*</span>
+          </label>
+          <input
+            id="kasir-void-pin"
+            ref="voidAdminPinEl"
+            v-model="adminPinInput"
+            :data-autofocus="!pendingVoidItem ? '' : undefined"
+            type="password"
+            inputmode="numeric"
+            autocomplete="off"
+            placeholder="Masukkan PIN Admin"
+            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-center text-lg font-bold tracking-widest text-slate-900"
+          />
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            class="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+            @click="adminPinModalOpen = false"
+          >
+            Batal (Esc)
+          </button>
+          <button
+            type="submit"
+            :disabled="verifyingAdminPin"
+            class="rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+          >
+            {{
+              verifyingAdminPin
+                ? 'Memproses...'
+                : pendingVoidItem
+                  ? 'Hapus Item (Enter)'
+                  : 'Batalkan Transaksi (Enter)'
+            }}
           </button>
         </div>
       </form>

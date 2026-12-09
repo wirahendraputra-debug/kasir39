@@ -5,6 +5,7 @@ import DataTable, { type TableColumn } from '@/components/DataTable.vue'
 import Receipt58mmModal from '@/components/Receipt58mmModal.vue'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { supabase } from '@/lib/supabase'
+import { useAuthStore } from '@/stores/auth'
 import type { ReceiptData, SaleRecord } from '@/types/sale'
 
 const columns: TableColumn[] = [
@@ -27,10 +28,13 @@ const searchInput = ref<HTMLInputElement | null>(null)
 const receiptModalOpen = ref(false)
 const activeReceipt = ref<ReceiptData | null>(null)
 
+const authStore = useAuthStore()
+
 // Modal pembatalan transaksi
 const voidModalOpen = ref(false)
 const targetSale = ref<SaleRecord | null>(null)
 const voidReason = ref('')
+const voidAdminPin = ref('')
 const voidError = ref('')
 const voiding = ref(false)
 
@@ -150,16 +154,36 @@ function openVoidModal(sale: SaleRecord) {
   pageError.value = ''
   targetSale.value = sale
   voidReason.value = ''
+  voidAdminPin.value = ''
   voidError.value = ''
   voidModalOpen.value = true
 }
 
 async function confirmVoidSale() {
   if (!targetSale.value || voiding.value) return
-  voiding.value = true
   voidError.value = ''
 
+  if (!authStore.canVoidSale) {
+    const pin = voidAdminPin.value.trim()
+    if (!pin) {
+      voidError.value = 'PIN Admin wajib diisi untuk membatalkan transaksi.'
+      return
+    }
+  }
+
+  voiding.value = true
   try {
+    if (!authStore.canVoidSale) {
+      const { error: pinErr } = await supabase.rpc('verify_admin_pin', {
+        p_pin: voidAdminPin.value.trim(),
+      })
+      if (pinErr) {
+        voidError.value = pinErr.message || 'PIN Admin salah.'
+        voidAdminPin.value = ''
+        return
+      }
+    }
+
     const { error } = await supabase.rpc('void_sale', {
       p_sale_id: targetSale.value.id,
       p_reason: voidReason.value.trim(),
@@ -360,6 +384,22 @@ onMounted(async () => {
           dikembalikan dan transaksi tetap tersimpan dengan status <strong>Batal</strong>.
         </p>
 
+        <div v-if="!authStore.canVoidSale">
+          <label for="riwayat-void-pin" class="block text-sm font-medium text-slate-700">
+            PIN Admin <span class="text-red-600">*</span>
+          </label>
+          <input
+            id="riwayat-void-pin"
+            v-model="voidAdminPin"
+            data-autofocus
+            type="password"
+            inputmode="numeric"
+            autocomplete="off"
+            placeholder="Masukkan PIN Admin"
+            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-center text-base font-bold tracking-widest text-slate-900"
+          />
+        </div>
+
         <div>
           <label for="alasan-batal" class="block text-sm font-medium text-slate-700">
             Alasan Pembatalan (Opsional)
@@ -367,7 +407,7 @@ onMounted(async () => {
           <input
             id="alasan-batal"
             v-model="voidReason"
-            data-autofocus
+            :data-autofocus="authStore.canVoidSale ? '' : undefined"
             type="text"
             placeholder="Contoh: Salah input barang"
             class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"

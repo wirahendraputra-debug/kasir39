@@ -8,6 +8,7 @@ export interface ActiveRole {
   name: string
   role_type: 'admin' | 'cashier'
   allowed_menus: string[]
+  can_void_sale?: boolean
 }
 
 const ROLE_STORAGE_KEY = 'kasir_active_role'
@@ -55,6 +56,11 @@ export const useAuthStore = defineStore('auth', () => {
   const user = computed(() => session.value?.user ?? null)
   const isAuthenticated = computed(() => Boolean(session.value))
   const hasRole = computed(() => Boolean(activeRole.value))
+  const canVoidSale = computed(
+    () =>
+      activeRole.value?.role_type === 'admin' ||
+      Boolean(activeRole.value?.can_void_sale)
+  )
 
   function setActiveRole(role: ActiveRole | null) {
     activeRole.value = role
@@ -156,6 +162,7 @@ export const useAuthStore = defineStore('auth', () => {
     activeRole,
     isAuthenticated,
     hasRole,
+    canVoidSale,
     initialized,
     loading,
     errorMessage,
