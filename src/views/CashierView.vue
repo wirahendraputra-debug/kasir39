@@ -102,9 +102,13 @@ const selectedCartIndex = ref(0)
 const pendingQty = ref(1)
 
 const scanQuery = ref('')
-const searchResults = ref<Product[]>([])
-const searchSelectedIndex = ref(0)
-const searching = ref(false)
+// Modal Pencarian Nama Barang (F4)
+const nameSearchModalOpen = ref(false)
+const nameSearchQuery = ref('')
+const nameSearchResults = ref<Product[]>([])
+const nameSearchIndex = ref(0)
+const searchingByName = ref(false)
+let nameSearchTimer: ReturnType<typeof setTimeout> | null = null
 const scanInput = ref<HTMLInputElement | null>(null)
 const qtyRefs = ref<HTMLInputElement[]>([])
 let searchTimer: ReturnType<typeof setTimeout> | null = null
@@ -153,7 +157,8 @@ const isAnyModalOpen = computed(
     editSessionModalOpen.value ||
     historyModalOpen.value ||
     saleDetailModalOpen.value ||
-    adminPinModalOpen.value
+    adminPinModalOpen.value ||
+    nameSearchModalOpen.value
 )
 
 const isStaleSession = computed(
@@ -736,16 +741,33 @@ function mapProductRow(row: Record<string, unknown>): Product {
   }
 }
 
-async function searchProducts(rawInput: string): Promise<Product[]> {
-  const { keyword } = parseQtyAndKeyword(rawInput)
+async function findProductByCode(code: string): Promise<Product | null> {
+  const cleanCode = code.trim()
+  if (!cleanCode) return null
+
+  const { data, error } = await supabase
+    .from('products')
+    .select(
+      'id, code, name, category_id, unit, buy_price, sell_price, stock, min_stock, is_active, created_at, product_units(id, unit_id, conversion_qty, sell_price, units(name))'
+    )
+    .eq('is_active', true)
+    .ilike('code', cleanCode)
+    .limit(1)
+    .maybeSingle()
+
+  if (error || !data) return null
+  return mapProductRow(data as Record<string, unknown>)
+}
+
+async function searchProductsByName(keyword: string) {
   const safeKeyword = keyword.replace(/[(),]/g, ' ').trim()
   if (!safeKeyword) {
-    searchResults.value = []
-    searchSelectedIndex.value = 0
-    return []
+    nameSearchResults.value = []
+    nameSearchIndex.value = 0
+    return
   }
 
-  searching.value = true
+  searchingByName.value = true
   try {
     const { data, error } = await supabase
       .from('products')
@@ -753,38 +775,66 @@ async function searchProducts(rawInput: string): Promise<Product[]> {
         'id, code, name, category_id, unit, buy_price, sell_price, stock, min_stock, is_active, created_at, product_units(id, unit_id, conversion_qty, sell_price, units(name))'
       )
       .eq('is_active', true)
-      .or(`name.ilike.%${safeKeyword}%,code.ilike.%${safeKeyword}%`)
+      .ilike('name', `%${safeKeyword}%`)
       .order('name', { ascending: true })
-      .limit(8)
+      .limit(15)
 
     if (error) {
-      pageError.value = 'Gagal mencari produk. Periksa koneksi internet.'
-      return []
+      showToast('Gagal mencari produk. Periksa koneksi internet.', 'error')
+      return
     }
 
-    const mapped = (data ?? []).map((r) => mapProductRow(r as Record<string, unknown>))
-    searchResults.value = mapped
-    searchSelectedIndex.value = 0
-    return mapped
+    nameSearchResults.value = (data ?? []).map((r) => mapProductRow(r as Record<string, unknown>))
+    nameSearchIndex.value = 0
   } catch {
-    pageError.value = 'Gagal terhubung ke server. Periksa koneksi internet.'
-    return []
+    showToast('Gagal terhubung ke server. Periksa koneksi internet.', 'error')
   } finally {
-    searching.value = false
+    searchingByName.value = false
   }
 }
 
-watch(scanQuery, (val) => {
-  if (searchTimer) clearTimeout(searchTimer)
-  if (!val.trim() || parseOnlyQtyCommand(val) !== null) {
-    searchResults.value = []
-    searchSelectedIndex.value = 0
+watch(nameSearchQuery, (val) => {
+  if (nameSearchTimer) clearTimeout(nameSearchTimer)
+  if (!val.trim()) {
+    nameSearchResults.value = []
+    nameSearchIndex.value = 0
     return
   }
-  searchTimer = setTimeout(() => {
-    searchProducts(val)
+  nameSearchTimer = setTimeout(() => {
+    searchProductsByName(val)
   }, 180)
 })
+
+function openNameSearchModal() {
+  nameSearchQuery.value = ''
+  nameSearchResults.value = []
+  nameSearchIndex.value = 0
+  nameSearchModalOpen.value = true
+}
+
+function handleNameSearchKeyDown(event: KeyboardEvent) {
+  if (event.key === 'ArrowDown') {
+    if (nameSearchResults.value.length > 0) {
+      event.preventDefault()
+      nameSearchIndex.value = Math.min(
+        nameSearchIndex.value + 1,
+        nameSearchResults.value.length - 1
+      )
+    }
+  } else if (event.key === 'ArrowUp') {
+    if (nameSearchResults.value.length > 0) {
+      event.preventDefault()
+      nameSearchIndex.value = Math.max(nameSearchIndex.value - 1, 0)
+    }
+  } else if (event.key === 'Enter') {
+    event.preventDefault()
+    const chosen = nameSearchResults.value[nameSearchIndex.value]
+    if (chosen) {
+      nameSearchModalOpen.value = false
+      addProductToCart(chosen)
+    }
+  }
+}
 
 async function addProductToCart(product: Product, overrideQty?: number) {
   pageError.value = ''
@@ -855,7 +905,6 @@ async function addProductToCart(product: Product, overrideQty?: number) {
   }
 
   scanQuery.value = ''
-  searchResults.value = []
   pendingQty.value = 1
   await focusScanInput()
 }
@@ -870,12 +919,7 @@ function handleCartUnitChange(item: CartItem) {
 async function handleScanKeyDown(event: KeyboardEvent) {
   if (event.key === 'ArrowDown') {
     event.preventDefault()
-    if (searchResults.value.length > 0) {
-      searchSelectedIndex.value = Math.min(
-        searchSelectedIndex.value + 1,
-        searchResults.value.length - 1
-      )
-    } else if (cart.value.length > 0) {
+    if (cart.value.length > 0) {
       selectedCartIndex.value = Math.min(selectedCartIndex.value + 1, cart.value.length - 1)
     }
     return
@@ -883,9 +927,7 @@ async function handleScanKeyDown(event: KeyboardEvent) {
 
   if (event.key === 'ArrowUp') {
     event.preventDefault()
-    if (searchResults.value.length > 0) {
-      searchSelectedIndex.value = Math.max(searchSelectedIndex.value - 1, 0)
-    } else if (cart.value.length > 0) {
+    if (cart.value.length > 0) {
       selectedCartIndex.value = Math.max(selectedCartIndex.value - 1, 0)
     }
     return
@@ -905,37 +947,17 @@ async function handleScanKeyDown(event: KeyboardEvent) {
     if (onlyQty !== null) {
       pendingQty.value = onlyQty
       scanQuery.value = ''
-      searchResults.value = []
       await focusScanInput()
       return
     }
 
-    if (searchTimer) {
-      clearTimeout(searchTimer)
-      searchTimer = null
-    }
-
     const { qty: prefixQty, keyword } = parseQtyAndKeyword(raw)
+    const matched = await findProductByCode(keyword)
 
-    // Jika hasil pencarian sudah ada dan exact match atau dipilih
-    let results = searchResults.value
-    if (results.length === 0) {
-      results = await searchProducts(raw)
-    }
-
-    const exactCodeMatch = results.find(
-      (p) => p.code.trim().toLowerCase() === keyword.toLowerCase()
-    )
-    if (exactCodeMatch) {
-      await addProductToCart(exactCodeMatch, prefixQty ?? undefined)
-      return
-    }
-
-    const chosen = results[searchSelectedIndex.value]
-    if (chosen) {
-      await addProductToCart(chosen, prefixQty ?? undefined)
+    if (matched) {
+      await addProductToCart(matched, prefixQty ?? undefined)
     } else {
-      pageError.value = `Produk dengan kode/nama "${keyword}" tidak ditemukan.`
+      pageError.value = `Kode "${keyword}" tidak ditemukan. Tekan F4 untuk cari berdasarkan nama.`
       scanInput.value?.select()
     }
   }
@@ -1092,6 +1114,29 @@ watch(historyModalOpen, (open) => {
   }
 })
 
+watch(nameSearchModalOpen, (open) => {
+  if (!open) {
+    focusScanInput()
+  }
+})
+
+function handleGlobalScanCapture(event: KeyboardEvent) {
+  if (!activeSession.value || isAnyModalOpen.value) return
+  if (event.ctrlKey || event.altKey || event.metaKey) return
+  if (event.key.length !== 1) return
+
+  const target = event.target
+  if (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement
+  ) {
+    return
+  }
+
+  scanInput.value?.focus()
+}
+
 function focusQtySelected() {
   if (!isAnyModalOpen.value && selectedCartItem.value) {
     const input = qtyRefs.value[selectedCartIndex.value]
@@ -1110,11 +1155,10 @@ useKeyboardShortcuts(
   [
     {
       key: 'F4',
-      label: 'Scan / Cari',
+      label: 'Cari Nama',
       handler: () => {
-        if (!isAnyModalOpen.value) {
-          focusScanInput()
-          scanInput.value?.select()
+        if (activeSession.value && !isAnyModalOpen.value) {
+          openNameSearchModal()
         }
       },
     },
@@ -1175,7 +1219,6 @@ useKeyboardShortcuts(
       label: 'Batal',
       handler: () => {
         if (!isAnyModalOpen.value) {
-          searchResults.value = []
           scanQuery.value = ''
           pendingQty.value = 1
           focusScanInput()
@@ -1186,10 +1229,9 @@ useKeyboardShortcuts(
   [
     {
       keys: 'F4',
-      label: 'Scan / Cari',
+      label: 'Cari Nama',
       action: () => {
-        focusScanInput()
-        scanInput.value?.select()
+        if (activeSession.value && !isAnyModalOpen.value) openNameSearchModal()
       },
     },
     {
@@ -1244,8 +1286,8 @@ useKeyboardShortcuts(
       label: 'Batal / Tutup',
       action: () => {
         if (!isAnyModalOpen.value) {
-          searchResults.value = []
           scanQuery.value = ''
+          pendingQty.value = 1
           focusScanInput()
         }
       },
@@ -1254,11 +1296,13 @@ useKeyboardShortcuts(
 )
 
 onMounted(async () => {
+  window.addEventListener('keydown', handleGlobalScanCapture)
   await fetchActiveSession()
 })
 
 onUnmounted(() => {
-  if (searchTimer) clearTimeout(searchTimer)
+  window.removeEventListener('keydown', handleGlobalScanCapture)
+  if (nameSearchTimer) clearTimeout(nameSearchTimer)
 })
 </script>
 
@@ -1424,13 +1468,13 @@ onUnmounted(() => {
         </div>
 
         <div class="relative flex-1">
-          <label for="kasir-scan" class="sr-only">Scan barcode atau cari produk</label>
+          <label for="kasir-scan" class="sr-only">Scan barcode atau ketik kode barang</label>
           <input
             id="kasir-scan"
             ref="scanInput"
             v-model="scanQuery"
             type="text"
-            placeholder="Scan barcode, ketik nama, atau +10 lalu Enter... (F4)"
+            placeholder="Scan barcode atau ketik kode barang (+10 lalu Enter)... (F4: Cari Nama)"
             class="w-full rounded-lg border-2 border-blue-500 bg-white px-4 py-3 text-base font-medium text-slate-900 shadow-sm"
             @keydown="handleScanKeyDown"
           />
@@ -1442,30 +1486,6 @@ onUnmounted(() => {
           </span>
         </div>
       </div>
-
-      <ul
-        v-if="searchResults.length > 0"
-        class="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-md border border-slate-200 bg-white shadow-lg"
-      >
-        <li
-          v-for="(prod, idx) in searchResults"
-          :key="prod.id"
-          class="flex cursor-pointer items-center justify-between px-4 py-2.5 text-sm"
-          :class="idx === searchSelectedIndex ? 'bg-blue-50 text-blue-900' : 'hover:bg-slate-50'"
-          @click="addProductToCart(prod)"
-        >
-          <div>
-            <span class="font-mono text-xs text-slate-500">{{ prod.code }}</span>
-            <span class="ml-2 font-semibold">{{ prod.name }}</span>
-          </div>
-          <div class="flex items-center gap-4 text-xs">
-            <span :class="prod.stock <= 0 ? 'font-semibold text-red-600' : 'text-slate-600'">
-              Stok: {{ prod.stock }} {{ prod.unit }}
-            </span>
-            <span class="font-bold text-slate-900">{{ formatCurrency(prod.sell_price) }}</span>
-          </div>
-        </li>
-      </ul>
     </div>
 
     <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
@@ -1670,6 +1690,87 @@ onUnmounted(() => {
             @click="confirmDeleteCartItem"
           >
             Ya, Hapus (Enter)
+          </button>
+        </div>
+      </div>
+    </BaseModal>
+
+    <BaseModal v-model="nameSearchModalOpen" title="Cari Barang Berdasarkan Nama (F4)" max-width="max-w-2xl">
+      <div class="space-y-3" @keydown="handleNameSearchKeyDown">
+        <div>
+          <label for="cari-nama-barang" class="sr-only">Ketik nama barang</label>
+          <input
+            id="cari-nama-barang"
+            v-model="nameSearchQuery"
+            data-autofocus
+            type="text"
+            placeholder="Ketik nama barang..."
+            class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
+          />
+        </div>
+
+        <div class="max-h-72 overflow-auto rounded-md border border-slate-200">
+          <table class="min-w-full divide-y divide-slate-200 text-xs">
+            <thead class="bg-slate-100 font-semibold text-slate-700">
+              <tr>
+                <th class="px-3 py-2 text-left">Kode</th>
+                <th class="px-3 py-2 text-left">Nama Produk</th>
+                <th class="px-3 py-2 text-right">Stok</th>
+                <th class="px-3 py-2 text-right">Harga</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200 bg-white">
+              <tr v-if="searchingByName">
+                <td colspan="4" class="px-3 py-6 text-center text-slate-500">
+                  Mencari barang...
+                </td>
+              </tr>
+              <tr v-else-if="!nameSearchQuery.trim()">
+                <td colspan="4" class="px-3 py-6 text-center text-slate-500">
+                  Ketik nama barang untuk mencari.
+                </td>
+              </tr>
+              <tr v-else-if="nameSearchResults.length === 0">
+                <td colspan="4" class="px-3 py-6 text-center text-slate-500">
+                  Barang dengan nama tersebut tidak ditemukan.
+                </td>
+              </tr>
+              <tr
+                v-for="(prod, idx) in nameSearchResults"
+                v-else
+                :key="prod.id"
+                class="cursor-pointer"
+                :class="
+                  idx === nameSearchIndex
+                    ? 'bg-blue-50 font-semibold text-blue-900'
+                    : 'hover:bg-slate-50'
+                "
+                @click="nameSearchModalOpen = false; addProductToCart(prod)"
+              >
+                <td class="px-3 py-2 font-mono text-slate-600">{{ prod.code }}</td>
+                <td class="px-3 py-2 text-slate-900">{{ prod.name }}</td>
+                <td
+                  class="px-3 py-2 text-right"
+                  :class="prod.stock <= 0 ? 'font-semibold text-red-600' : 'text-slate-600'"
+                >
+                  {{ prod.stock }} {{ prod.unit }}
+                </td>
+                <td class="px-3 py-2 text-right font-semibold text-slate-900">
+                  {{ formatCurrency(prod.sell_price) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="flex items-center justify-between text-xs text-slate-500">
+          <span>↑/↓: Pilih · Enter: Tambah ke Keranjang · Esc: Tutup</span>
+          <button
+            type="button"
+            class="rounded-md border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100"
+            @click="nameSearchModalOpen = false"
+          >
+            Tutup (Esc)
           </button>
         </div>
       </div>
