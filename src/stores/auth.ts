@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
+import { useOutletStore } from '@/stores/outlet'
 
 export interface ActiveRole {
   id: string
@@ -11,17 +12,25 @@ export interface ActiveRole {
   can_void_sale?: boolean
 }
 
+interface StoredRolePayload {
+  userId: string
+  role: ActiveRole
+}
+
 const ROLE_STORAGE_KEY = 'kasir_active_role'
 
-function loadStoredRole(): ActiveRole | null {
+function loadStoredRole(expectedUserId?: string): ActiveRole | null {
   try {
     const raw = localStorage.getItem(ROLE_STORAGE_KEY)
     if (!raw) return null
-    const parsed = JSON.parse(raw) as ActiveRole
-    if (!parsed?.id || !parsed?.name || !Array.isArray(parsed?.allowed_menus)) {
+    const parsed = JSON.parse(raw) as StoredRolePayload
+    if (!parsed?.userId || !parsed?.role?.id || !Array.isArray(parsed.role.allowed_menus)) {
       return null
     }
-    return parsed
+    if (expectedUserId && parsed.userId !== expectedUserId) {
+      return null
+    }
+    return parsed.role
   } catch {
     return null
   }
@@ -65,8 +74,10 @@ export const useAuthStore = defineStore('auth', () => {
   function setActiveRole(role: ActiveRole | null) {
     activeRole.value = role
     try {
-      if (role) {
-        localStorage.setItem(ROLE_STORAGE_KEY, JSON.stringify(role))
+      const uid = session.value?.user?.id
+      if (role && uid) {
+        const payload: StoredRolePayload = { userId: uid, role }
+        localStorage.setItem(ROLE_STORAGE_KEY, JSON.stringify(payload))
       } else {
         localStorage.removeItem(ROLE_STORAGE_KEY)
       }
@@ -96,6 +107,7 @@ export const useAuthStore = defineStore('auth', () => {
         const { data } = await supabase.auth.getSession()
         if (data.session) {
           session.value = data.session
+          activeRole.value = loadStoredRole(data.session.user.id)
         } else if (typeof navigator === 'undefined' || navigator.onLine) {
           session.value = null
           setActiveRole(null)
@@ -107,14 +119,20 @@ export const useAuthStore = defineStore('auth', () => {
       }
 
       supabase.auth.onAuthStateChange((event, nextSession) => {
+        const prevUserId = session.value?.user?.id
         if (nextSession) {
           session.value = nextSession
+          if (prevUserId && prevUserId !== nextSession.user.id) {
+            setActiveRole(null)
+            useOutletStore().resetProfile()
+          }
           return
         }
         // Jangan paksa logout saat token gagal di-refresh karena offline
         if (event === 'SIGNED_OUT') {
           session.value = null
           setActiveRole(null)
+          useOutletStore().resetProfile()
         }
       })
     })()
@@ -145,6 +163,7 @@ export const useAuthStore = defineStore('auth', () => {
 
       session.value = data.session
       setActiveRole(null)
+      useOutletStore().resetProfile()
       return true
     } catch {
       errorMessage.value = 'Gagal terhubung ke server. Periksa koneksi internet Anda.'
@@ -160,6 +179,7 @@ export const useAuthStore = defineStore('auth', () => {
       await supabase.auth.signOut()
       session.value = null
       setActiveRole(null)
+      useOutletStore().resetProfile()
     } finally {
       loading.value = false
     }

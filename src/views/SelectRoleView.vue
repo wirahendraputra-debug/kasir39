@@ -26,6 +26,8 @@ async function fetchRoles() {
   loadingRoles.value = true
   errorMessage.value = ''
   try {
+    await supabase.rpc('ensure_outlet_defaults')
+
     const { data, error } = await supabase
       .from('app_roles')
       .select('id, name, role_type')
