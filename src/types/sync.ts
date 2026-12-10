@@ -1,0 +1,30 @@
+export type PendingSaleStatus = 'pending' | 'syncing' | 'synced' | 'failed'
+
+export interface PendingSaleItem {
+  product_id: string
+  product_name?: string
+  unit_label?: string
+  qty: number
+  price: number
+  buy_price: number
+}
+
+export interface PendingSaleRecord {
+  client_request_id: string
+  local_number: string
+  occurred_at: string
+  items: PendingSaleItem[]
+  total: number
+  paid: number
+  change: number
+  status: PendingSaleStatus
+  retry_count: number
+  next_retry_at: number | null
+  last_error: string
+  server_sale_id?: string
+  server_number?: string
+  sync_result_status?: 'ok' | 'perlu_dicek'
+  sync_result_reason?: string
+  synced_at?: string
+  created_at: string
+}

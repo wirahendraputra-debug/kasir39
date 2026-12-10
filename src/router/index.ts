@@ -15,6 +15,7 @@ import ReportsView from '@/views/ReportsView.vue'
 import RolesView from '@/views/RolesView.vue'
 import AppVersionView from '@/views/AppVersionView.vue'
 import OutletProfileView from '@/views/OutletProfileView.vue'
+import SyncQueueView from '@/views/SyncQueueView.vue'
 import PlaceholderView from '@/views/PlaceholderView.vue'
 import { useAuthStore } from '@/stores/auth'
 
@@ -110,6 +111,12 @@ const router = createRouter({
       name: 'profil-outlet',
       component: OutletProfileView,
       meta: { title: 'Profil Outlet' },
+    },
+    {
+      path: '/antrean-sync',
+      name: 'antrean-sync',
+      component: SyncQueueView,
+      meta: { title: 'Antrean Sync' },
     },
   ],
 })

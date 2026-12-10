@@ -5,6 +5,7 @@ import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { useAppUpdate } from '@/composables/useAppUpdate'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
+import { useSyncStore } from '@/stores/sync'
 import { fetchAllPages } from '@/utils/supabasePagination'
 
 interface MenuCard {
@@ -113,10 +114,19 @@ const ALL_MENUS: MenuCard[] = [
     icon: 'refresh',
     accent: 'bg-sky-100 text-sky-700',
   },
+  {
+    to: '/antrean-sync',
+    label: 'Antrean Sync',
+    description: 'Status kirim transaksi offline ke server',
+    shortcutKey: 'S',
+    icon: 'refresh',
+    accent: 'bg-amber-100 text-amber-700',
+  },
 ]
 
 const router = useRouter()
 const authStore = useAuthStore()
+const syncStore = useSyncStore()
 const { needRefresh } = useAppUpdate()
 
 const selectedIndex = ref(0)
@@ -496,6 +506,12 @@ onMounted(() => {
             >
               Update
             </span>
+            <span
+              v-if="item.to === '/antrean-sync' && syncStore.unsyncedCount > 0"
+              class="rounded-full bg-amber-500 px-1.5 py-0.5 text-[9px] font-bold text-white"
+            >
+              {{ syncStore.unsyncedCount }}
+            </span>
             <kbd
               class="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600"
             >
@@ -504,7 +520,9 @@ onMounted(() => {
                   ? 'Versi'
                   : item.shortcutKey === 'P'
                     ? 'Profil'
-                    : `Alt+${item.shortcutKey}`
+                    : item.shortcutKey === 'S'
+                      ? 'Sync'
+                      : `Alt+${item.shortcutKey}`
               }}
             </kbd>
           </div>

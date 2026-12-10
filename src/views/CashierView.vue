@@ -3,13 +3,25 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import BaseModal from '@/components/BaseModal.vue'
 import Receipt58mmModal from '@/components/Receipt58mmModal.vue'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
+import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { useToast } from '@/composables/useToast'
+import {
+  ensureOfflineStorageReady,
+  getMetaValue,
+  nextLocalReceiptNumber,
+  offlineDb,
+  setMetaValue,
+} from '@/lib/offlineDb'
+import { putPendingSale } from '@/lib/pendingSalesDb'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
+import { useMasterSyncStore } from '@/stores/masterSync'
 import { useOutletStore } from '@/stores/outlet'
+import { useSyncStore } from '@/stores/sync'
 import { parseOnlyQtyCommand, parseQtyAndKeyword } from '@/utils/qtyPrefix'
 import type { Product } from '@/types/product'
 import type { CashierSession, ReceiptData, SaleItemRecord, SaleRecord } from '@/types/sale'
+import type { PendingSaleItem } from '@/types/sync'
 
 interface CartUnitOption {
   unitId: string | null
@@ -28,6 +40,7 @@ interface CartItem {
   unitOptions: CartUnitOption[]
   selectedUnitId: string | null
   unitPrice: number
+  buyPrice: number
   qty: number
 }
 
@@ -50,6 +63,7 @@ function getMakassarToday(): string {
 
 // Sesi Open Kasir
 const loadingSession = ref(true)
+const storageBlockedError = ref('')
 const activeSession = ref<CashierSession | null>(null)
 const openDate = ref(getMakassarToday())
 const openCash = ref(0)
@@ -123,6 +137,9 @@ const lastSaleReceipt = ref<ReceiptData | null>(null)
 const receiptModalOpen = ref(false)
 const authStore = useAuthStore()
 const outletStore = useOutletStore()
+const masterSyncStore = useMasterSyncStore()
+const syncStore = useSyncStore()
+const { isOnline } = useOnlineStatus()
 const { showToast } = useToast()
 
 watch(pageError, (msg) => {
@@ -229,10 +246,31 @@ async function fetchSessionSalesTotal() {
   }
 }
 
+const ACTIVE_SESSION_META_KEY = 'active_cashier_session'
+
 async function fetchActiveSession() {
   loadingSession.value = true
   openError.value = ''
   try {
+    if (!isOnline.value) {
+      const cached = await getMetaValue<CashierSession | null>(ACTIVE_SESSION_META_KEY, null)
+      if (cached) {
+        activeSession.value = cached
+        sessionSalesTotal.value = syncStore.records
+          .filter((r) => r.occurred_at.slice(0, 10) === cached.transaction_date)
+          .reduce((sum, r) => sum + Number(r.total || 0), 0)
+        await focusScanInput()
+        return
+      }
+      activeSession.value = null
+      openDate.value = getMakassarToday()
+      openCash.value = 0
+      await nextTick()
+      openCashInput.value?.focus()
+      openCashInput.value?.select()
+      return
+    }
+
     const { data, error } = await supabase
       .from('cashier_sessions')
       .select('id, user_id, transaction_date, opening_cash, closing_cash, status, opened_at, closed_at')
@@ -242,6 +280,12 @@ async function fetchActiveSession() {
       .maybeSingle()
 
     if (error) {
+      const cached = await getMetaValue<CashierSession | null>(ACTIVE_SESSION_META_KEY, null)
+      if (cached) {
+        activeSession.value = cached
+        await focusScanInput()
+        return
+      }
       openError.value = 'Gagal memeriksa sesi kasir. Pastikan migration SQL sudah dijalankan.'
       activeSession.value = null
       return
@@ -253,9 +297,11 @@ async function fetchActiveSession() {
         opening_cash: Number(data.opening_cash),
         closing_cash: data.closing_cash === null ? null : Number(data.closing_cash),
       }
+      await setMetaValue(ACTIVE_SESSION_META_KEY, activeSession.value)
       await fetchSessionSalesTotal()
       await focusScanInput()
     } else {
+      await setMetaValue(ACTIVE_SESSION_META_KEY, null)
       activeSession.value = null
       openDate.value = getMakassarToday()
       openCash.value = 0
@@ -264,6 +310,12 @@ async function fetchActiveSession() {
       openCashInput.value?.select()
     }
   } catch {
+    const cached = await getMetaValue<CashierSession | null>(ACTIVE_SESSION_META_KEY, null)
+    if (cached) {
+      activeSession.value = cached
+      await focusScanInput()
+      return
+    }
     openError.value = 'Gagal terhubung ke server. Periksa koneksi internet Anda.'
   } finally {
     loadingSession.value = false
@@ -286,6 +338,24 @@ async function handleOpenCashier() {
 
   openingSession.value = true
   try {
+    if (!isOnline.value) {
+      const localSession: CashierSession = {
+        id: `offline-${crypto.randomUUID()}`,
+        user_id: authStore.user?.id ?? 'offline',
+        transaction_date: openDate.value,
+        opening_cash: cash,
+        closing_cash: null,
+        status: 'open',
+        opened_at: new Date().toISOString(),
+        closed_at: null,
+      }
+      activeSession.value = localSession
+      await setMetaValue(ACTIVE_SESSION_META_KEY, localSession)
+      sessionSalesTotal.value = 0
+      await focusScanInput()
+      return
+    }
+
     const { data, error } = await supabase
       .from('cashier_sessions')
       .insert({
@@ -301,11 +371,13 @@ async function handleOpenCashier() {
       return
     }
 
-    activeSession.value = {
+    const plainSession: CashierSession = {
       ...data,
       opening_cash: Number(data.opening_cash),
       closing_cash: null,
     }
+    activeSession.value = plainSession
+    await setMetaValue(ACTIVE_SESSION_META_KEY, plainSession)
     sessionSalesTotal.value = 0
     await focusScanInput()
   } catch {
@@ -351,22 +423,26 @@ async function handleCloseCashier() {
   closingSession.value = true
   closeError.value = ''
   try {
-    const { error } = await supabase
-      .from('cashier_sessions')
-      .update({
-        status: 'closed',
-        closing_cash: closingCash,
-        closed_at: new Date().toISOString(),
-      })
-      .eq('id', activeSession.value.id)
+    const isLocalOnlySession = activeSession.value.id.startsWith('offline-')
+    if (isOnline.value && !isLocalOnlySession) {
+      const { error } = await supabase
+        .from('cashier_sessions')
+        .update({
+          status: 'closed',
+          closing_cash: closingCash,
+          closed_at: new Date().toISOString(),
+        })
+        .eq('id', activeSession.value.id)
 
-    if (error) {
-      closeError.value = 'Gagal menutup sesi kasir.'
-      return
+      if (error) {
+        closeError.value = 'Gagal menutup sesi kasir.'
+        return
+      }
     }
 
     closeModalOpen.value = false
     activeSession.value = null
+    await setMetaValue(ACTIVE_SESSION_META_KEY, null)
     cart.value = []
     lastSaleSuccess.value = null
     lastSaleReceipt.value = null
@@ -425,6 +501,7 @@ async function handleSaveEditSession() {
       opening_cash: Number(data.opening_cash),
       closing_cash: data.closing_cash === null ? null : Number(data.closing_cash),
     }
+    await setMetaValue(ACTIVE_SESSION_META_KEY, activeSession.value)
     editSessionModalOpen.value = false
     await focusScanInput()
   } catch {
@@ -447,6 +524,51 @@ function formatDateTime(iso: string): string {
   })
 }
 
+function getLocalMakassarDate(iso: string): string {
+  const dt = new Date(iso)
+  if (Number.isNaN(dt.getTime())) return iso.slice(0, 10)
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Makassar',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(dt)
+}
+
+async function getLocalHistorySales(txDate: string): Promise<SaleRecord[]> {
+  const pendingRows = await offlineDb.pending_sales.toArray()
+  const localRecords: SaleRecord[] = pendingRows
+    .filter((r) => getLocalMakassarDate(r.occurred_at) === txDate && r.status !== 'synced')
+    .map((r) => ({
+      id: `local-${r.client_request_id}`,
+      number: r.local_number,
+      total: Number(r.total),
+      paid: Number(r.paid),
+      change: Number(r.change),
+      status: 'completed' as const,
+      void_reason: '',
+      voided_at: null,
+      created_at: r.occurred_at,
+      sale_items: r.items.map((it, idx) => ({
+        id: `local-item-${r.client_request_id}-${idx}`,
+        product_id: it.product_id,
+        qty: Number(it.qty),
+        price: Number(it.price),
+        buy_price: Number(it.buy_price),
+        products: {
+          code: '',
+          name: it.product_name ?? 'Produk',
+          unit: it.unit_label ?? 'pcs',
+        },
+      })),
+    }))
+
+  const cachedOnline = await getMetaValue<SaleRecord[]>(`history_cache_${txDate}`, [])
+  const combined = [...localRecords, ...cachedOnline]
+  combined.sort((a, b) => b.created_at.localeCompare(a.created_at))
+  return combined
+}
+
 async function fetchSessionHistory() {
   if (!activeSession.value) return
   loadingHistory.value = true
@@ -457,6 +579,12 @@ async function fetchSessionHistory() {
   const endIso = `${addDaysToYmd(txDate, 1)}T00:00:00+08:00`
 
   try {
+    if (!isOnline.value) {
+      historySales.value = await getLocalHistorySales(txDate)
+      historySelectedIndex.value = historySales.value.length > 0 ? 0 : -1
+      return
+    }
+
     const { data, error } = await supabase
       .from('sales')
       .select(
@@ -469,11 +597,15 @@ async function fetchSessionHistory() {
       .limit(100)
 
     if (error) {
-      historyError.value = 'Gagal memuat riwayat transaksi.'
+      historySales.value = await getLocalHistorySales(txDate)
+      historySelectedIndex.value = historySales.value.length > 0 ? 0 : -1
+      if (historySales.value.length === 0) {
+        historyError.value = 'Gagal memuat riwayat transaksi.'
+      }
       return
     }
 
-    historySales.value = (data ?? []).map((row) => ({
+    const serverSales: SaleRecord[] = (data ?? []).map((row) => ({
       ...row,
       total: Number(row.total),
       paid: Number(row.paid),
@@ -486,9 +618,17 @@ async function fetchSessionHistory() {
         products: Array.isArray(item.products) ? item.products[0] ?? null : item.products,
       })),
     }))
+    await setMetaValue(`history_cache_${txDate}`, serverSales)
+
+    // Gabungkan dengan transaksi lokal yang belum tersinkron agar tetap tampil di Riwayat hari ini
+    const localOnly = (await getLocalHistorySales(txDate)).filter((r) =>
+      r.id.startsWith('local-')
+    )
+    historySales.value = [...localOnly, ...serverSales]
     historySelectedIndex.value = historySales.value.length > 0 ? 0 : -1
   } catch {
-    historyError.value = 'Gagal terhubung ke server.'
+    historySales.value = await getLocalHistorySales(txDate)
+    historySelectedIndex.value = historySales.value.length > 0 ? 0 : -1
   } finally {
     loadingHistory.value = false
   }
@@ -606,6 +746,10 @@ function requestVoidSaleItem(sale: SaleRecord, item: SaleItemRecord) {
 }
 
 function voidSaleFromHistory(sale: SaleRecord) {
+  if (sale.id.startsWith('local-') || !isOnline.value) {
+    showToast('Pembatalan transaksi hanya dapat dilakukan saat koneksi Online.', 'info')
+    return
+  }
   if (sale.status === 'void' || voidingSaleId.value) return
   if (authStore.canVoidSale) {
     executeVoidSaleFromHistory(sale)
@@ -776,25 +920,22 @@ function mapProductRow(row: Record<string, unknown>): Product {
 }
 
 async function findProductByCode(code: string): Promise<Product | null> {
-  const cleanCode = code.trim()
+  const cleanCode = code.trim().toLowerCase()
   if (!cleanCode) return null
 
-  const { data, error } = await supabase
-    .from('products')
-    .select(
-      'id, code, name, category_id, unit, buy_price, sell_price, stock, min_stock, is_active, created_at, product_units(id, unit_id, conversion_qty, sell_price, units(name))'
-    )
-    .eq('is_active', true)
-    .ilike('code', cleanCode)
-    .limit(1)
-    .maybeSingle()
+  if ((await offlineDb.products.count()) === 0 && isOnline.value) {
+    await masterSyncStore.pullMasterData()
+  }
 
-  if (error || !data) return null
-  return mapProductRow(data as Record<string, unknown>)
+  const matched = await offlineDb.products
+    .filter((p) => p.is_active && p.code.trim().toLowerCase() === cleanCode)
+    .first()
+
+  return matched ?? null
 }
 
 async function searchProductsByName(keyword: string) {
-  const safeKeyword = keyword.replace(/[(),]/g, ' ').trim()
+  const safeKeyword = keyword.replace(/[(),]/g, ' ').trim().toLowerCase()
   if (!safeKeyword) {
     nameSearchResults.value = []
     nameSearchIndex.value = 0
@@ -803,25 +944,19 @@ async function searchProductsByName(keyword: string) {
 
   searchingByName.value = true
   try {
-    const { data, error } = await supabase
-      .from('products')
-      .select(
-        'id, code, name, category_id, unit, buy_price, sell_price, stock, min_stock, is_active, created_at, product_units(id, unit_id, conversion_qty, sell_price, units(name))'
-      )
-      .eq('is_active', true)
-      .ilike('name', `%${safeKeyword}%`)
-      .order('name', { ascending: true })
-      .limit(15)
-
-    if (error) {
-      showToast('Gagal mencari produk. Periksa koneksi internet.', 'error')
-      return
+    if ((await offlineDb.products.count()) === 0 && isOnline.value) {
+      await masterSyncStore.pullMasterData()
     }
 
-    nameSearchResults.value = (data ?? []).map((r) => mapProductRow(r as Record<string, unknown>))
+    const matched = await offlineDb.products
+      .filter((p) => p.is_active && p.name.toLowerCase().includes(safeKeyword))
+      .toArray()
+
+    matched.sort((a, b) => a.name.localeCompare(b.name, 'id-ID'))
+    nameSearchResults.value = matched.slice(0, 15)
     nameSearchIndex.value = 0
   } catch {
-    showToast('Gagal terhubung ke server. Periksa koneksi internet.', 'error')
+    showToast('Gagal mencari produk dari database lokal.', 'error')
   } finally {
     searchingByName.value = false
   }
@@ -945,6 +1080,7 @@ async function addProductToCart(product: Product, overrideQty?: number) {
       unitOptions,
       selectedUnitId: null,
       unitPrice: product.sell_price,
+      buyPrice: product.buy_price,
       qty: qtyToAdd,
     })
     selectedCartIndex.value = cart.value.length - 1
@@ -1051,6 +1187,92 @@ function openPayModal() {
   })
 }
 
+async function saveOfflinePendingSale(paid: number) {
+  const now = new Date()
+  const occurredAt = now.toISOString()
+  const localNumber = await nextLocalReceiptNumber(now)
+  const total = totalBelanja.value
+  const change = Number((paid - total).toFixed(2))
+
+  const offlineItems: PendingSaleItem[] = cart.value.map((item) => {
+    const selectedOpt = item.unitOptions.find((u) => u.unitId === item.selectedUnitId)
+    const factor = selectedOpt?.factor ?? 1
+    const baseQty = Number((Number(item.qty) * factor).toFixed(2))
+    const basePrice = Number((item.unitPrice / factor).toFixed(2))
+    return {
+      product_id: item.productId,
+      product_name: item.name,
+      unit_label: item.baseUnit,
+      qty: baseQty,
+      price: basePrice,
+      buy_price: Number(item.buyPrice ?? 0),
+    }
+  })
+
+  await putPendingSale({
+    client_request_id: requestId.value,
+    local_number: localNumber,
+    occurred_at: occurredAt,
+    items: offlineItems,
+    total,
+    paid,
+    change,
+    status: 'pending',
+    retry_count: 0,
+    next_retry_at: null,
+    last_error: '',
+    created_at: occurredAt,
+  })
+
+  // Kurangi stok lokal di Dexie agar tampilan stok kasir tetap akurat saat offline
+  for (const it of offlineItems) {
+    const localProd = await offlineDb.products.get(it.product_id)
+    if (localProd) {
+      await offlineDb.products.update(it.product_id, {
+        stock: Number((localProd.stock - it.qty).toFixed(2)),
+      })
+    }
+  }
+
+  await syncStore.refreshRecords()
+
+  lastSaleSuccess.value = {
+    number: localNumber,
+    total,
+    paid,
+    change,
+    duplicate: false,
+  }
+
+  lastSaleReceipt.value = {
+    number: localNumber,
+    createdAt: occurredAt,
+    status: 'completed',
+    total,
+    paid,
+    change,
+    items: cart.value.map((item) => {
+      const unitLabel =
+        item.unitOptions.find((u) => u.unitId === item.selectedUnitId)?.label ?? item.baseUnit
+      return {
+        name: item.name,
+        qty: Number(item.qty),
+        unit: unitLabel,
+        price: item.unitPrice,
+        subtotal: Number((Number(item.qty) * item.unitPrice).toFixed(2)),
+      }
+    }),
+  }
+
+  sessionSalesTotal.value = Number((sessionSalesTotal.value + total).toFixed(2))
+  cart.value = []
+  selectedCartIndex.value = -1
+  requestId.value = crypto.randomUUID()
+  payModalOpen.value = false
+  await nextTick()
+  receiptModalOpen.value = true
+}
+
 async function submitPayment() {
   if (paying.value) return
   payError.value = ''
@@ -1065,6 +1287,11 @@ async function submitPayment() {
 
   paying.value = true
   try {
+    if (!isOnline.value) {
+      await saveOfflinePendingSale(paid)
+      return
+    }
+
     const itemsPayload = cart.value.map((item) => ({
       product_id: item.productId,
       unit_id: item.selectedUnitId ?? '',
@@ -1079,6 +1306,12 @@ async function submitPayment() {
     })
 
     if (error) {
+      // Jika gagal karena koneksi terputus di tengah jalan, simpan ke pending_sales lokal
+      const errMsg = String(error.message ?? '').toLowerCase()
+      if (!navigator.onLine || errMsg.includes('failed to fetch') || errMsg.includes('network')) {
+        await saveOfflinePendingSale(paid)
+        return
+      }
       // Jangan hapus keranjang jika gagal!
       payError.value = error.message || 'Gagal menyimpan transaksi. Keranjang tetap aman.'
       return
@@ -1120,6 +1353,19 @@ async function submitPayment() {
       }),
     }
 
+    // Kurangi stok lokal di Dexie agar stok kasir tetap sinkron sebelum pull berikutnya
+    for (const item of cart.value) {
+      const selectedOpt = item.unitOptions.find((u) => u.unitId === item.selectedUnitId)
+      const factor = selectedOpt?.factor ?? 1
+      const baseQty = Number((Number(item.qty) * factor).toFixed(2))
+      const localProd = await offlineDb.products.get(item.productId)
+      if (localProd) {
+        await offlineDb.products.update(item.productId, {
+          stock: Number((localProd.stock - baseQty).toFixed(2)),
+        })
+      }
+    }
+
     // Reset keranjang dan buat requestId baru hanya jika sukses
     cart.value = []
     selectedCartIndex.value = -1
@@ -1129,9 +1375,8 @@ async function submitPayment() {
     await nextTick()
     receiptModalOpen.value = true
   } catch {
-    // Putus internet -> keranjang jangan hilang
-    payError.value =
-      'Gagal terhubung ke server (koneksi terputus). Keranjang tidak dihapus, silakan coba lagi.'
+    // Koneksi terputus -> simpan ke pending_sales lokal
+    await saveOfflinePendingSale(paid)
   } finally {
     paying.value = false
   }
@@ -1344,6 +1589,17 @@ useKeyboardShortcuts(
 
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalScanCapture)
+  const storageCheck = await ensureOfflineStorageReady()
+  if (!storageCheck.ok) {
+    storageBlockedError.value = storageCheck.error
+    loadingSession.value = false
+    return
+  }
+
+  const localCount = await offlineDb.products.count()
+  if (localCount === 0 && isOnline.value) {
+    await masterSyncStore.pullMasterData()
+  }
   await fetchActiveSession()
 })
 
@@ -1354,7 +1610,24 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div v-if="loadingSession" class="flex h-full items-center justify-center text-sm text-slate-500">
+  <section v-if="storageBlockedError" class="flex h-full items-center justify-center p-4">
+    <div
+      role="alert"
+      class="w-full max-w-lg rounded-lg border-2 border-red-300 bg-red-50 p-6 text-red-900 shadow-sm"
+    >
+      <h2 class="text-lg font-bold text-red-800">Penyimpanan Lokal Tidak Tersedia</h2>
+      <p class="mt-2 text-sm text-red-800">
+        {{ storageBlockedError }}
+      </p>
+      <p class="mt-2 text-xs text-red-700">
+        Kasir tidak dapat melakukan transaksi tanpa penyimpanan lokal. Pastikan tidak menggunakan
+        mode Incognito/Privat, bebaskan ruang disk, atau izinkan penyimpanan situs di pengaturan
+        browser, lalu muat ulang halaman.
+      </p>
+    </div>
+  </section>
+
+  <div v-else-if="loadingSession" class="flex h-full items-center justify-center text-sm text-slate-500">
     Memeriksa sesi kasir...
   </div>
 

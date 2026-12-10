@@ -77,7 +77,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   function hasAccess(path: string): boolean {
     if (!activeRole.value) return false
-    if (path === '/menu' || path === '/versi') return true
+    if (path === '/menu' || path === '/versi' || path === '/antrean-sync') return true
     if (activeRole.value.role_type === 'admin') return true
     return activeRole.value.allowed_menus.includes(path)
   }
@@ -94,17 +94,26 @@ export const useAuthStore = defineStore('auth', () => {
     initPromise = (async () => {
       try {
         const { data } = await supabase.auth.getSession()
-        session.value = data.session
-        if (!data.session) {
+        if (data.session) {
+          session.value = data.session
+        } else if (typeof navigator === 'undefined' || navigator.onLine) {
+          session.value = null
           setActiveRole(null)
         }
+      } catch {
+        // Jangan paksa logout saat getSession gagal karena offline
       } finally {
         initialized.value = true
       }
 
-      supabase.auth.onAuthStateChange((_event, nextSession) => {
-        session.value = nextSession
-        if (!nextSession) {
+      supabase.auth.onAuthStateChange((event, nextSession) => {
+        if (nextSession) {
+          session.value = nextSession
+          return
+        }
+        // Jangan paksa logout saat token gagal di-refresh karena offline
+        if (event === 'SIGNED_OUT') {
+          session.value = null
           setActiveRole(null)
         }
       })

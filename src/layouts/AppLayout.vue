@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ShortcutBar from '@/components/ShortcutBar.vue'
 import { useKeyboardShortcuts, type ShortcutHint } from '@/composables/useKeyboardShortcuts'
+import { useAppUpdate } from '@/composables/useAppUpdate'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
+import { ensureOfflineStorageReady, requestPersistentStorage } from '@/lib/offlineDb'
 import { useAuthStore } from '@/stores/auth'
+import { useMasterSyncStore } from '@/stores/masterSync'
 import { useOutletStore } from '@/stores/outlet'
+import { useSyncStore } from '@/stores/sync'
 
 interface MenuShortcut {
   to: string
@@ -30,7 +34,11 @@ const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const outletStore = useOutletStore()
-const { isOnline } = useOnlineStatus()
+const masterSyncStore = useMasterSyncStore()
+const syncStore = useSyncStore()
+const { isOnline, clockSkewMinutes } = useOnlineStatus()
+const { needRefresh, applyUpdate } = useAppUpdate()
+const storageError = ref('')
 
 const mainRef = ref<HTMLElement | null>(null)
 const isOnMenuPage = computed(() => route.path === '/menu')
@@ -91,21 +99,110 @@ const displayHints = computed<ShortcutHint[]>(() => {
   return [{ keys: 'F10 / Alt+M', label: 'Menu Utama', action: () => goToMenu() }, ...filtered]
 })
 
-onMounted(() => {
+const syncBadgeText = computed(() => {
+  if (syncStore.unsyncedCount > 0) {
+    return `${syncStore.unsyncedCount} transaksi belum tersinkron`
+  }
+  if (!isOnline.value) {
+    return 'Offline'
+  }
+  return 'Online, semua tersinkron'
+})
+
+const syncBadgeClass = computed(() => {
+  if (syncStore.failedCount > 0) {
+    return 'bg-red-900/80 text-red-200 hover:bg-red-900'
+  }
+  if (syncStore.unsyncedCount > 0) {
+    return 'bg-amber-900/80 text-amber-200 hover:bg-amber-900'
+  }
+  if (!isOnline.value) {
+    return 'bg-red-900/80 text-red-200 hover:bg-red-900'
+  }
+  return 'bg-emerald-900/60 text-emerald-300 hover:bg-emerald-900/80'
+})
+
+const syncDotClass = computed(() => {
+  if (syncStore.failedCount > 0 || !isOnline.value) return 'bg-red-400'
+  if (syncStore.unsyncedCount > 0) return 'bg-amber-400'
+  return 'bg-emerald-400'
+})
+
+function handleBeforeUnload(event: BeforeUnloadEvent) {
+  if (syncStore.unsyncedCount > 0) {
+    event.preventDefault()
+    event.returnValue = ''
+  }
+}
+
+onMounted(async () => {
+  window.addEventListener('beforeunload', handleBeforeUnload)
+  void requestPersistentStorage()
+  const storageCheck = await ensureOfflineStorageReady()
+  if (!storageCheck.ok) {
+    storageError.value = storageCheck.error
+  }
+
   if (!outletStore.loaded) {
     outletStore.fetchProfile()
   }
+  masterSyncStore.startMasterSync()
+  void syncStore.startWorker()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('beforeunload', handleBeforeUnload)
+  masterSyncStore.stopMasterSync()
+  syncStore.stopWorker()
 })
 </script>
 
 <template>
   <div class="flex h-screen flex-col bg-slate-50 text-slate-900">
     <div
+      v-if="storageError"
+      role="alert"
+      class="border-b border-red-800 bg-red-700 px-4 py-2 text-center text-xs font-bold text-white"
+    >
+      {{ storageError }}
+    </div>
+
+    <div
+      v-if="isOnline && clockSkewMinutes !== null"
+      role="alert"
+      class="border-b border-amber-700 bg-amber-500 px-4 py-1.5 text-center text-xs font-bold text-slate-950"
+    >
+      Jam PC tidak tepat (selisih ~{{ clockSkewMinutes }} menit dengan server). Periksa jam Windows agar waktu transaksi offline akurat!
+    </div>
+
+    <div
+      v-if="syncStore.failedCount > 0 || syncStore.stalePendingCount > 0"
+      role="alert"
+      class="flex flex-wrap items-center justify-center gap-3 border-b border-red-800 bg-red-600 px-4 py-1.5 text-xs font-semibold text-white"
+    >
+      <span>
+        <template v-if="syncStore.failedCount > 0">
+          Ada {{ syncStore.failedCount }} transaksi gagal sinkron.
+        </template>
+        <template v-if="syncStore.stalePendingCount > 0">
+          Ada {{ syncStore.stalePendingCount }} transaksi pending lebih dari 24 jam.
+        </template>
+      </span>
+      <button
+        type="button"
+        class="rounded bg-white px-2.5 py-0.5 text-[11px] font-bold text-red-700 hover:bg-red-50"
+        @click="navigateTo('/antrean-sync')"
+      >
+        Buka Antrean Sync
+      </button>
+    </div>
+
+    <div
       v-if="!isOnline"
       role="alert"
-      class="border-b border-red-700 bg-red-600 px-4 py-1.5 text-center text-xs font-semibold text-white"
+      class="border-b border-amber-700 bg-amber-600 px-4 py-1.5 text-center text-xs font-semibold text-white"
     >
-      Koneksi internet terputus (Offline) — Transaksi membutuhkan koneksi internet.
+      Koneksi internet terputus (Offline) — Mode kasir tetap aktif, transaksi disimpan lokal.
     </div>
 
     <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700 bg-slate-800 px-4 py-2.5 text-slate-100">
@@ -132,20 +229,25 @@ onMounted(() => {
           <h1 class="text-base font-bold tracking-tight text-white">
             {{ outletStore.profile.name }}
           </h1>
-          <span
-            class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium"
-            :class="
-              isOnline
-                ? 'bg-emerald-900/60 text-emerald-300'
-                : 'bg-red-900/80 text-red-200'
-            "
+          <button
+            type="button"
+            title="Buka halaman Antrean Sync"
+            class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors"
+            :class="syncBadgeClass"
+            @click="navigateTo('/antrean-sync')"
           >
-            <span
-              class="h-2 w-2 rounded-full"
-              :class="isOnline ? 'bg-emerald-400' : 'bg-red-400'"
-            />
-            {{ isOnline ? 'Online' : 'Offline' }}
-          </span>
+            <span class="h-2 w-2 rounded-full" :class="syncDotClass" />
+            <span>{{ syncBadgeText }}</span>
+          </button>
+
+          <button
+            v-if="needRefresh"
+            type="button"
+            class="rounded-full bg-amber-500 px-2.5 py-0.5 text-[11px] font-bold text-slate-950 hover:bg-amber-400"
+            @click="applyUpdate"
+          >
+            Versi baru tersedia
+          </button>
         </div>
       </div>
 
