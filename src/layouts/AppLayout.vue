@@ -223,7 +223,8 @@ onUnmounted(() => {
           <img
             :src="outletStore.profile.logo_url || '/pouchy-logo.png'"
             alt="Pouchy POS"
-            class="h-8 w-8 rounded-lg bg-white object-contain p-0.5 shadow-sm"
+            class="h-8 w-8 rounded-lg object-contain"
+            :class="outletStore.profile.logo_url ? 'bg-white p-0.5 shadow-sm' : ''"
           />
           <div class="leading-tight">
             <h1 class="text-base font-bold tracking-tight text-white">
