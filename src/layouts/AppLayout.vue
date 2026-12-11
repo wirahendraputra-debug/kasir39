@@ -205,30 +205,37 @@ onUnmounted(() => {
       Koneksi internet terputus (Offline) — Mode kasir tetap aktif, transaksi disimpan lokal.
     </div>
 
-    <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700 bg-slate-800 px-4 py-2.5 text-slate-100">
+    <header class="flex flex-wrap items-center justify-between gap-3 border-b border-[#0f5e52] bg-[#0a4c42] px-4 py-2.5 text-teal-50">
       <div class="flex items-center gap-3">
         <button
           v-if="!isOnMenuPage"
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-md border border-slate-600 bg-slate-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-600"
+          class="inline-flex items-center gap-1.5 rounded-md border border-[#1a7a6b] bg-[#0f5e52] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#147d6d]"
           @click="goToMenu"
         >
           <span>← Menu Utama</span>
-          <kbd class="rounded bg-slate-900/70 px-1 py-0.5 font-mono text-[10px] text-slate-300">
+          <kbd class="rounded bg-[#073a32] px-1 py-0.5 font-mono text-[10px] text-teal-200">
             F10
           </kbd>
         </button>
 
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2.5">
           <img
-            v-if="outletStore.profile.logo_url"
-            :src="outletStore.profile.logo_url"
-            alt="Logo"
-            class="h-7 w-7 rounded bg-white object-contain p-0.5"
+            :src="outletStore.profile.logo_url || '/pouchy-logo.png'"
+            alt="Pouchy POS"
+            class="h-8 w-8 rounded-lg bg-white object-contain p-0.5 shadow-sm"
           />
-          <h1 class="text-base font-bold tracking-tight text-white">
-            {{ outletStore.profile.name }}
-          </h1>
+          <div class="leading-tight">
+            <h1 class="text-base font-bold tracking-tight text-white">
+              {{ outletStore.profile.name || 'Pouchy POS' }}
+            </h1>
+            <p
+              v-if="outletStore.profile.name && outletStore.profile.name !== 'Pouchy POS'"
+              class="text-[10px] font-medium text-teal-200"
+            >
+              Pouchy POS
+            </p>
+          </div>
           <button
             type="button"
             title="Buka halaman Antrean Sync"
@@ -243,7 +250,7 @@ onUnmounted(() => {
           <button
             v-if="needRefresh"
             type="button"
-            class="rounded-full bg-amber-500 px-2.5 py-0.5 text-[11px] font-bold text-slate-950 hover:bg-amber-400"
+            class="rounded-full bg-amber-400 px-2.5 py-0.5 text-[11px] font-bold text-slate-950 hover:bg-amber-300"
             @click="applyUpdate"
           >
             Versi baru tersedia
@@ -254,22 +261,22 @@ onUnmounted(() => {
       <div class="flex items-center gap-2">
         <span
           v-if="authStore.activeRole"
-          class="rounded bg-blue-900/80 px-2 py-1 text-xs font-semibold text-blue-200"
+          class="rounded bg-[#147d6d] px-2 py-1 text-xs font-semibold text-teal-50"
         >
           {{ authStore.activeRole.name }}
         </span>
-        <span class="hidden text-xs text-slate-300 sm:inline">
+        <span class="hidden text-xs text-teal-100 sm:inline">
           {{ authStore.user?.email }}
         </span>
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-md border border-slate-600 bg-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-600"
+          class="inline-flex items-center gap-1.5 rounded-md border border-[#1a7a6b] bg-[#0f5e52] px-2.5 py-1.5 text-xs font-medium text-white hover:bg-[#147d6d]"
           @click="handleSwitchRole"
         >
           <span>Ganti Role</span>
           <kbd
             v-if="isOnMenuPage"
-            class="rounded bg-slate-900/70 px-1 py-0.5 font-mono text-[10px] text-slate-300"
+            class="rounded bg-[#073a32] px-1 py-0.5 font-mono text-[10px] text-teal-200"
           >
             Esc
           </kbd>

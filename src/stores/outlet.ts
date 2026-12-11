@@ -10,7 +10,7 @@ export interface OutletProfile {
 }
 
 const DEFAULT_PROFILE: OutletProfile = {
-  name: 'Kasir Warung',
+  name: 'Pouchy POS',
   address: '',
   phone: '',
   logo_url: '',
@@ -36,7 +36,7 @@ export const useOutletStore = defineStore('outlet', () => {
 
       if (!error && data) {
         profile.value = {
-          name: data.name || 'Kasir Warung',
+          name: data.name || 'Pouchy POS',
           address: data.address || '',
           phone: data.phone || '',
           logo_url: data.logo_url || '',
@@ -60,7 +60,7 @@ export const useOutletStore = defineStore('outlet', () => {
 
       const payload = {
         owner_id: ownerId,
-        name: next.name.trim() || 'Kasir Warung',
+        name: next.name.trim() || 'Pouchy POS',
         address: next.address.trim(),
         phone: next.phone.trim(),
         logo_url: next.logo_url,

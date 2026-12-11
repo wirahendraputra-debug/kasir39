@@ -147,14 +147,21 @@ onMounted(() => {
 </script>
 
 <template>
-  <main class="flex min-h-screen items-center justify-center bg-slate-100 p-4">
-    <div class="w-full max-w-md rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
+  <main class="flex min-h-screen items-center justify-center bg-[#f0fdfa] p-4">
+    <div class="w-full max-w-md rounded-xl border border-teal-100 bg-white p-6 shadow-sm">
       <div class="flex items-start justify-between gap-2">
-        <div>
-          <h1 class="text-xl font-bold text-slate-900">Pilih Role</h1>
-          <p class="mt-1 text-xs text-slate-600">
-            Akun: <strong>{{ authStore.user?.email }}</strong>
-          </p>
+        <div class="flex items-center gap-3">
+          <img
+            src="/pouchy-logo.png"
+            alt="Pouchy POS"
+            class="h-11 w-11 rounded-xl object-contain shadow-sm"
+          />
+          <div>
+            <h1 class="text-xl font-bold text-[#0a4c42]">Pouchy POS</h1>
+            <p class="text-xs text-slate-600">
+              Pilih Role · <strong>{{ authStore.user?.email }}</strong>
+            </p>
+          </div>
         </div>
 
         <button
@@ -189,7 +196,7 @@ onMounted(() => {
               class="rounded-md border px-3 py-2.5 text-left transition-colors"
               :class="
                 selectedRoleId === role.id
-                  ? 'border-blue-600 bg-blue-50 text-blue-900 ring-1 ring-blue-600'
+                  ? 'border-[#0f766e] bg-teal-50 text-teal-950 ring-1 ring-[#0f766e]'
                   : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
               "
               @click="selectRole(role.id)"
@@ -221,13 +228,16 @@ onMounted(() => {
         <button
           type="submit"
           :disabled="verifying || !selectedRoleId"
-          class="w-full rounded-md bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+          class="w-full rounded-md bg-[#0f766e] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0d655e] disabled:opacity-50"
         >
           {{ verifying ? 'Memeriksa PIN...' : 'Masuk (Enter)' }}
         </button>
 
         <p class="text-center text-[11px] text-slate-500">
           ← / → / ↑ / ↓: Pilih Role · Enter: Masuk
+        </p>
+        <p class="text-center text-[11px] font-medium text-teal-800/70">
+          Powered by <strong class="font-semibold text-[#0a4c42]">hiztorytech</strong>
         </p>
       </form>
     </div>

@@ -12,14 +12,14 @@ export default defineConfig({
     vue(),
     VitePWA({
       registerType: 'prompt',
-      includeAssets: ['favicon.svg', 'pwa-192x192.png', 'pwa-512x512.png'],
+      includeAssets: ['pouchy-logo.png', 'pwa-192x192.png', 'pwa-512x512.png'],
       manifest: {
-        name: 'Kasir Warung',
-        short_name: 'Kasir Warung',
-        description: 'Sistem kasir untuk warung kecil',
+        name: 'Pouchy POS',
+        short_name: 'Pouchy POS',
+        description: 'Pouchy POS — Sistem Kasir & Inventori Warung powered by hiztorytech',
         lang: 'id',
-        theme_color: '#1e293b',
-        background_color: '#f8fafc',
+        theme_color: '#0a4c42',
+        background_color: '#f0fdfa',
         display: 'standalone',
         start_url: '/',
         icons: [

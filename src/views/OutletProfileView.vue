@@ -210,7 +210,7 @@ onMounted(async () => {
         <button
           type="submit"
           :disabled="outletStore.saving"
-          class="rounded-md bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+          class="rounded-md bg-teal-600 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-60"
         >
           {{ outletStore.saving ? 'Menyimpan...' : 'Simpan Profil (F2 / Enter)' }}
         </button>

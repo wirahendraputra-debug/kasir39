@@ -84,7 +84,7 @@ function statusBadgeClass(row: PendingSaleRecord): string {
     return 'bg-amber-100 text-amber-800'
   }
   if (row.status === 'synced') return 'bg-emerald-100 text-emerald-800'
-  if (row.status === 'syncing') return 'bg-blue-100 text-blue-800'
+  if (row.status === 'syncing') return 'bg-teal-100 text-teal-800'
   if (row.status === 'failed') return 'bg-red-100 text-red-800'
   return 'bg-slate-200 text-slate-800'
 }
@@ -384,7 +384,7 @@ onMounted(async () => {
         <button
           type="button"
           :disabled="syncStore.isSyncing || !isOnline"
-          class="rounded-md bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+          class="rounded-md bg-teal-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
           @click="handleSyncNow"
         >
           {{ syncStore.isSyncing ? 'Menyinkronkan...' : 'Sync Sekarang (F2)' }}
@@ -456,7 +456,7 @@ onMounted(async () => {
               class="cursor-pointer"
               :class="
                 idx === selectedIndex
-                  ? 'bg-blue-50 ring-1 ring-inset ring-blue-500'
+                  ? 'bg-teal-50 ring-1 ring-inset ring-teal-500'
                   : 'hover:bg-slate-50'
               "
               @click="selectedIndex = idx"
@@ -509,7 +509,7 @@ onMounted(async () => {
                     v-if="row.status === 'failed' || row.status === 'pending'"
                     type="button"
                     :disabled="syncStore.isSyncing || !isOnline"
-                    class="rounded border border-blue-300 bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-40"
+                    class="rounded border border-teal-300 bg-teal-50 px-2 py-1 text-[11px] font-semibold text-teal-700 hover:bg-teal-100 disabled:opacity-40"
                     @click.stop="handleRetryOne(row)"
                   >
                     Coba Lagi
@@ -610,7 +610,7 @@ onMounted(async () => {
             v-if="detailRecord.status === 'failed' || detailRecord.status === 'pending'"
             type="button"
             :disabled="syncStore.isSyncing || !isOnline"
-            class="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            class="rounded-md bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700 disabled:opacity-50"
             @click="handleRetryOne(detailRecord); detailModalOpen = false"
           >
             Coba Lagi Sekarang

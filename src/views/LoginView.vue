@@ -38,10 +38,15 @@ onMounted(() => {
 </script>
 
 <template>
-  <main class="flex min-h-screen items-center justify-center bg-slate-100 p-4">
-    <div class="w-full max-w-sm rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-      <div class="mb-5">
-        <h1 class="text-xl font-bold text-slate-900">Kasir Warung</h1>
+  <main class="flex min-h-screen items-center justify-center bg-[#f0fdfa] p-4">
+    <div class="w-full max-w-sm rounded-xl border border-teal-100 bg-white p-6 shadow-sm">
+      <div class="mb-5 flex flex-col items-center text-center">
+        <img
+          src="/pouchy-logo.png"
+          alt="Pouchy POS"
+          class="mb-3 h-16 w-16 rounded-2xl object-contain shadow-sm"
+        />
+        <h1 class="text-xl font-bold text-[#0a4c42]">Pouchy POS</h1>
         <p class="mt-1 text-sm text-slate-600">Masuk untuk mulai menggunakan aplikasi.</p>
       </div>
 
@@ -96,7 +101,7 @@ onMounted(() => {
         <button
           type="submit"
           :disabled="authStore.loading"
-          class="w-full rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+          class="w-full rounded-md bg-[#0f766e] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0d655e] disabled:cursor-not-allowed disabled:opacity-60"
         >
           {{ authStore.loading ? 'Memproses...' : 'Masuk' }}
         </button>
@@ -104,6 +109,9 @@ onMounted(() => {
 
       <p class="mt-4 text-center text-xs text-slate-500">
         Tekan <kbd class="rounded border border-slate-300 bg-slate-100 px-1 py-0.5 font-mono">Enter</kbd> untuk pindah ke password lalu masuk.
+      </p>
+      <p class="mt-3 text-center text-[11px] font-medium text-teal-800/70">
+        Powered by <strong class="font-semibold text-[#0a4c42]">hiztorytech</strong>
       </p>
     </div>
   </main>

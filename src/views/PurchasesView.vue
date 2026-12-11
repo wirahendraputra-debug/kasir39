@@ -691,7 +691,7 @@ onUnmounted(() => {
               class="cursor-pointer px-3 py-2 text-sm"
               :class="
                 idx === supplierSelectedIndex
-                  ? 'bg-blue-50 font-semibold text-blue-900'
+                  ? 'bg-teal-50 font-semibold text-teal-900'
                   : 'text-slate-700 hover:bg-slate-50'
               "
               @mousedown.prevent="chooseSupplierOption(opt)"
@@ -780,7 +780,7 @@ onUnmounted(() => {
             :key="prod.id"
             :ref="(el) => setSearchResultRef(el, idx)"
             class="flex cursor-pointer items-center justify-between px-3 py-2 text-sm"
-            :class="idx === searchSelectedIndex ? 'bg-blue-50 text-blue-900' : 'hover:bg-slate-50'"
+            :class="idx === searchSelectedIndex ? 'bg-teal-50 text-teal-900' : 'hover:bg-slate-50'"
             @click="addProductToDraft(prod)"
           >
             <div>
@@ -818,7 +818,7 @@ onUnmounted(() => {
               :ref="(el) => setDraftRowRef(el, idx)"
               :class="
                 idx === selectedDraftIndex
-                  ? 'bg-blue-50 ring-1 ring-inset ring-blue-500'
+                  ? 'bg-teal-50 ring-1 ring-inset ring-teal-500'
                   : 'hover:bg-slate-50'
               "
               @click="selectedDraftIndex = idx"
@@ -901,7 +901,7 @@ onUnmounted(() => {
           <button
             type="button"
             :disabled="saving || draftItems.length === 0"
-            class="rounded-md bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            class="rounded-md bg-teal-600 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
             @click="savePurchase"
           >
             {{ saving ? 'Menyimpan...' : 'Simpan Barang Masuk (F2)' }}

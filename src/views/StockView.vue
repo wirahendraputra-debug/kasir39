@@ -364,7 +364,7 @@ onMounted(async () => {
         <button
           type="button"
           :disabled="!selectedProduct"
-          class="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+          class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-50"
           @click="selectedProduct && openAdjustModal(selectedProduct)"
         >
           Sesuaikan Stok (F2)
@@ -391,7 +391,7 @@ onMounted(async () => {
           class="rounded-md border px-3 py-1.5 text-xs font-semibold"
           :class="
             !onlyLowStock
-              ? 'border-blue-600 bg-blue-50 text-blue-700'
+              ? 'border-teal-600 bg-teal-50 text-teal-700'
               : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
           "
           @click="onlyLowStock = false"
@@ -458,7 +458,7 @@ onMounted(async () => {
           </button>
           <button
             type="button"
-            class="rounded border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100"
+            class="rounded border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-700 hover:bg-teal-100"
             @click.stop="openStockCard(row)"
           >
             Kartu Stok
@@ -592,7 +592,7 @@ onMounted(async () => {
           <button
             type="submit"
             :disabled="savingAdjust"
-            class="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+            class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-60"
           >
             {{ savingAdjust ? 'Menyimpan...' : 'Simpan (Enter)' }}
           </button>

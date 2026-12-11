@@ -404,7 +404,7 @@ onMounted(() => {
           class="rounded-md border px-3 py-1.5 text-sm font-semibold"
           :class="
             mode === 'daily'
-              ? 'border-blue-600 bg-blue-50 text-blue-700'
+              ? 'border-teal-600 bg-teal-50 text-teal-700'
               : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
           "
           @click="mode = 'daily'"
@@ -416,7 +416,7 @@ onMounted(() => {
           class="rounded-md border px-3 py-1.5 text-sm font-semibold"
           :class="
             mode === 'monthly'
-              ? 'border-blue-600 bg-blue-50 text-blue-700'
+              ? 'border-teal-600 bg-teal-50 text-teal-700'
               : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
           "
           @click="mode = 'monthly'"
@@ -552,7 +552,7 @@ onMounted(() => {
         <button
           type="button"
           :disabled="exportingAll || Boolean(exportingTable)"
-          class="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+          class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-50"
           @click="handleExportAll"
         >
           {{ exportingAll ? 'Mengunduh Semua...' : 'Backup Semua Tabel (.csv)' }}
@@ -569,7 +569,7 @@ onMounted(() => {
           @click="handleExportTable(def)"
         >
           <span>{{ def.label }} (<code>{{ def.table }}</code>)</span>
-          <span class="text-blue-700">
+          <span class="text-teal-700">
             {{ exportingTable === def.table ? 'Proses...' : 'Unduh' }}
           </span>
         </button>

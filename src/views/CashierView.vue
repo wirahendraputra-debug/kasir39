@@ -1683,7 +1683,7 @@ onUnmounted(() => {
         <button
           type="submit"
           :disabled="openingSession"
-          class="w-full rounded-md bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+          class="w-full rounded-md bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-60"
         >
           {{ openingSession ? 'Membuka Kasir...' : 'Buka Kasir (Enter)' }}
         </button>
@@ -1763,7 +1763,7 @@ onUnmounted(() => {
                 v-model="scanQuery"
                 type="text"
                 placeholder="Scan barcode / ketik kode (+10 Enter)... (F3: Cari Nama)"
-                class="w-full rounded-md border-2 border-blue-500 bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm"
+                class="w-full rounded-md border-2 border-teal-500 bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm"
                 @keydown="handleScanKeyDown"
               />
               <span
@@ -1843,7 +1843,7 @@ onUnmounted(() => {
               class="cursor-pointer"
               :class="
                 idx === selectedCartIndex
-                  ? 'bg-blue-50 ring-1 ring-inset ring-blue-500'
+                  ? 'bg-teal-50 ring-1 ring-inset ring-teal-500'
                   : 'hover:bg-slate-50'
               "
               @click="selectedCartIndex = idx"
@@ -2107,7 +2107,7 @@ onUnmounted(() => {
                 class="cursor-pointer"
                 :class="
                   idx === nameSearchIndex
-                    ? 'bg-blue-50 font-semibold text-blue-900'
+                    ? 'bg-teal-50 font-semibold text-teal-900'
                     : 'hover:bg-slate-50'
                 "
                 @click="nameSearchModalOpen = false; addProductToCart(prod)"
@@ -2258,7 +2258,7 @@ onUnmounted(() => {
           <button
             type="submit"
             :disabled="savingEditSession"
-            class="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+            class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-60"
           >
             {{ savingEditSession ? 'Menyimpan...' : 'Simpan Perubahan (Enter)' }}
           </button>
@@ -2311,7 +2311,7 @@ onUnmounted(() => {
                 class="cursor-pointer"
                 :class="
                   idx === historySelectedIndex
-                    ? 'bg-blue-50 ring-1 ring-inset ring-blue-500'
+                    ? 'bg-teal-50 ring-1 ring-inset ring-teal-500'
                     : 'hover:bg-slate-50'
                 "
                 @click="historySelectedIndex = idx"
@@ -2439,7 +2439,7 @@ onUnmounted(() => {
                 class="cursor-pointer"
                 :class="
                   idx === detailItemIndex
-                    ? 'bg-blue-50 ring-1 ring-inset ring-blue-500'
+                    ? 'bg-teal-50 ring-1 ring-inset ring-teal-500'
                     : 'hover:bg-slate-50'
                 "
                 @click="detailItemIndex = idx"
@@ -2530,7 +2530,7 @@ onUnmounted(() => {
             </label>
             <button
               type="button"
-              class="text-xs font-semibold text-blue-600 hover:underline"
+              class="text-xs font-semibold text-teal-600 hover:underline"
               @click="voidItemQty = pendingVoidItem.qty"
             >
               Hapus Semua ({{ pendingVoidItem.qty }})

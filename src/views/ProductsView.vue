@@ -595,7 +595,7 @@ onUnmounted(() => {
         </button>
         <button
           type="button"
-          class="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+          class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700"
           @click="openCreateModal"
         >
           + Tambah Produk (F2)
@@ -636,7 +636,7 @@ onUnmounted(() => {
         <input
           v-model="showInactive"
           type="checkbox"
-          class="h-4 w-4 rounded border-slate-300 text-blue-600"
+          class="h-4 w-4 rounded border-slate-300 text-teal-600"
         />
         Tampilkan produk nonaktif
       </label>
@@ -972,7 +972,7 @@ onUnmounted(() => {
           <button
             type="submit"
             :disabled="saving"
-            class="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+            class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-60"
           >
             {{ saving ? 'Menyimpan...' : 'Simpan (Enter)' }}
           </button>

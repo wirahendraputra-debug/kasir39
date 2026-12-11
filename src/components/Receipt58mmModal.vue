@@ -133,7 +133,7 @@ function handlePrint() {
           ref="printBtn"
           type="button"
           data-autofocus
-          class="rounded-md bg-blue-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-blue-700"
+          class="rounded-md bg-teal-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-teal-700"
           @click="handlePrint"
         >
           Ya, Cetak (Enter)

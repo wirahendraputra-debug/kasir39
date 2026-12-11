@@ -379,7 +379,7 @@ onMounted(async () => {
 
       <button
         type="button"
-        class="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+        class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700"
         @click="openCreateModal"
       >
         + Tambah Role (F2)
@@ -403,7 +403,7 @@ onMounted(async () => {
         <input
           v-model="showInactive"
           type="checkbox"
-          class="h-4 w-4 rounded border-slate-300 text-blue-600"
+          class="h-4 w-4 rounded border-slate-300 text-teal-600"
         />
         Tampilkan role nonaktif
       </label>
@@ -423,7 +423,7 @@ onMounted(async () => {
           :class="
             row.role_type === 'admin'
               ? 'bg-purple-100 text-purple-800'
-              : 'bg-blue-100 text-blue-800'
+              : 'bg-teal-100 text-teal-800'
           "
         >
           {{ row.role_type === 'admin' ? 'Admin' : 'Kasir' }}
@@ -542,7 +542,7 @@ onMounted(async () => {
                 <input
                   type="checkbox"
                   :checked="formMenus.includes(m.path)"
-                  class="h-4 w-4 rounded border-slate-300 text-blue-600"
+                  class="h-4 w-4 rounded border-slate-300 text-teal-600"
                   @change="toggleMenuPath(m.path)"
                 />
                 {{ m.label }}
@@ -575,7 +575,7 @@ onMounted(async () => {
           <button
             type="submit"
             :disabled="saving"
-            class="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+            class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-60"
           >
             {{ saving ? 'Menyimpan...' : 'Simpan (Enter)' }}
           </button>

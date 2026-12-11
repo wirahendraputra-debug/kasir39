@@ -32,7 +32,7 @@ const ALL_MENUS: MenuCard[] = [
     description: 'Kelola kategori produk',
     shortcutKey: '2',
     icon: 'tag',
-    accent: 'bg-blue-100 text-blue-700',
+    accent: 'bg-teal-100 text-teal-700',
   },
   {
     to: '/produk',
@@ -298,10 +298,10 @@ onMounted(() => {
         :key="item.to"
         :ref="(el) => setCardRef(el, idx)"
         type="button"
-        class="group flex flex-col items-start justify-between rounded-xl border bg-white p-4 text-left shadow-sm transition-colors hover:border-blue-400 hover:bg-blue-50/40"
+        class="group flex flex-col items-start justify-between rounded-xl border bg-white p-4 text-left shadow-sm transition-colors hover:border-teal-400 hover:bg-teal-50/40"
         :class="
           idx === selectedIndex
-            ? 'border-blue-600 ring-2 ring-blue-500/30'
+            ? 'border-teal-600 ring-2 ring-teal-500/30'
             : 'border-slate-200'
         "
         @focus="selectedIndex = idx"

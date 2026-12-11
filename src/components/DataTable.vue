@@ -97,7 +97,7 @@ function alignClass(align?: 'left' | 'right' | 'center'): string {
             class="cursor-pointer transition-colors"
             :class="
               index === selectedIndex
-                ? 'bg-blue-50 ring-1 ring-inset ring-blue-500'
+                ? 'bg-teal-50 ring-1 ring-inset ring-teal-500'
                 : 'hover:bg-slate-50'
             "
             @click="emit('update:selectedIndex', index)"
