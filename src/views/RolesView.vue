@@ -25,11 +25,15 @@ const MENU_OPTIONS = [
   { path: '/satuan', label: 'Satuan' },
   { path: '/supplier', label: 'Supplier' },
   { path: '/barang-masuk', label: 'Barang Masuk' },
+  { path: '/hutang', label: 'Hutang Supplier' },
+  { path: '/bayar-hutang', label: 'Bayar Hutang' },
+  { path: '/riwayat-pembayaran', label: 'Riwayat Pembayaran' },
   { path: '/stok', label: 'Stok' },
   { path: '/laporan', label: 'Laporan' },
   { path: '/riwayat', label: 'Riwayat Transaksi' },
   { path: '/role-akses', label: 'Role & Akses' },
   { path: '/profil-outlet', label: 'Profil Outlet' },
+  { path: '/pengaturan', label: 'Pengaturan PPN' },
 ]
 
 const columns: TableColumn[] = [

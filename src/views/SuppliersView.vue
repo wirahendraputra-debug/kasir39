@@ -11,6 +11,7 @@ const columns: TableColumn[] = [
   { key: 'name', label: 'Nama Supplier' },
   { key: 'phone', label: 'Telepon', width: 'w-40' },
   { key: 'address', label: 'Alamat' },
+  { key: 'payment_term_days', label: 'Tempo', width: 'w-28', align: 'right' },
   { key: 'is_active', label: 'Status', width: 'w-28', align: 'center' },
 ]
 
@@ -36,10 +37,12 @@ const editingSupplier = ref<Supplier | null>(null)
 const formName = ref('')
 const formPhone = ref('')
 const formAddress = ref('')
+const formPaymentTermDays = ref(0)
 const formError = ref('')
 const saving = ref(false)
 const phoneInput = ref<HTMLInputElement | null>(null)
 const addressInput = ref<HTMLInputElement | null>(null)
+const termInput = ref<HTMLInputElement | null>(null)
 
 // Modal konfirmasi nonaktifkan / aktifkan
 const confirmModalOpen = ref(false)
@@ -83,7 +86,7 @@ async function fetchSuppliers() {
   try {
     const { data, error } = await supabase
       .from('suppliers')
-      .select('id, name, phone, address, is_active, created_at')
+      .select('id, name, phone, address, payment_term_days, is_active, created_at')
       .order('name', { ascending: true })
 
     if (error) {
@@ -116,6 +119,7 @@ function openCreateModal() {
   formName.value = ''
   formPhone.value = ''
   formAddress.value = ''
+  formPaymentTermDays.value = 0
   formError.value = ''
   formModalOpen.value = true
 }
@@ -125,6 +129,7 @@ function openEditModal(supplier: Supplier) {
   formName.value = supplier.name
   formPhone.value = supplier.phone
   formAddress.value = supplier.address
+  formPaymentTermDays.value = supplier.payment_term_days ?? 0
   formError.value = ''
   formModalOpen.value = true
 }
@@ -143,6 +148,12 @@ async function saveSupplier() {
     return
   }
 
+  const termDays = Math.trunc(Number(formPaymentTermDays.value) || 0)
+  if (termDays < 0) {
+    formError.value = 'Tempo pembayaran tidak boleh negatif.'
+    return
+  }
+
   saving.value = true
   formError.value = ''
 
@@ -150,6 +161,7 @@ async function saveSupplier() {
     name: trimmedName,
     phone: formPhone.value.trim(),
     address: formAddress.value.trim(),
+    payment_term_days: termDays,
   }
 
   try {
@@ -345,6 +357,12 @@ onMounted(async () => {
         <span class="text-slate-600">{{ row.address || '-' }}</span>
       </template>
 
+      <template #cell-payment_term_days="{ row }">
+        <span class="text-xs font-medium text-slate-700">
+          {{ row.payment_term_days > 0 ? `${row.payment_term_days} hari` : 'Tunai (0 hr)' }}
+        </span>
+      </template>
+
       <template #cell-is_active="{ row }">
         <span
           class="inline-flex rounded-full px-2 py-0.5 text-xs font-medium"
@@ -435,7 +453,27 @@ onMounted(async () => {
             type="text"
             placeholder="Contoh: Jl. Pasar Baru No. 12"
             class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
+            @keydown.enter.prevent="termInput?.focus()"
           />
+        </div>
+
+        <div>
+          <label for="supplier-tempo" class="block text-sm font-medium text-slate-700">
+            Tempo Pembayaran (hari)
+          </label>
+          <input
+            id="supplier-tempo"
+            ref="termInput"
+            v-model.number="formPaymentTermDays"
+            type="number"
+            min="0"
+            step="1"
+            placeholder="0"
+            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
+          />
+          <p class="mt-1 text-[11px] text-slate-500">
+            Isi 0 jika tunai, atau jumlah hari jatuh tempo (mis. 7, 14, 30).
+          </p>
         </div>
 
         <div class="flex justify-end gap-2 pt-2">

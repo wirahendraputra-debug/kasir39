@@ -9,12 +9,16 @@ import ProductsView from '@/views/ProductsView.vue'
 import UnitsView from '@/views/UnitsView.vue'
 import SuppliersView from '@/views/SuppliersView.vue'
 import PurchasesView from '@/views/PurchasesView.vue'
+import PayablesView from '@/views/PayablesView.vue'
+import PaySupplierView from '@/views/PaySupplierView.vue'
+import SupplierPaymentsHistoryView from '@/views/SupplierPaymentsHistoryView.vue'
 import StockView from '@/views/StockView.vue'
 import SalesHistoryView from '@/views/SalesHistoryView.vue'
 import ReportsView from '@/views/ReportsView.vue'
 import RolesView from '@/views/RolesView.vue'
 import AppVersionView from '@/views/AppVersionView.vue'
 import OutletProfileView from '@/views/OutletProfileView.vue'
+import SettingsView from '@/views/SettingsView.vue'
 import SyncQueueView from '@/views/SyncQueueView.vue'
 import PlaceholderView from '@/views/PlaceholderView.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -77,6 +81,24 @@ const router = createRouter({
       meta: { title: 'Barang Masuk' },
     },
     {
+      path: '/hutang',
+      name: 'hutang',
+      component: PayablesView,
+      meta: { title: 'Hutang Supplier' },
+    },
+    {
+      path: '/bayar-hutang',
+      name: 'bayar-hutang',
+      component: PaySupplierView,
+      meta: { title: 'Bayar Hutang' },
+    },
+    {
+      path: '/riwayat-pembayaran',
+      name: 'riwayat-pembayaran',
+      component: SupplierPaymentsHistoryView,
+      meta: { title: 'Riwayat Pembayaran' },
+    },
+    {
       path: '/stok',
       name: 'stok',
       component: StockView,
@@ -111,6 +133,12 @@ const router = createRouter({
       name: 'profil-outlet',
       component: OutletProfileView,
       meta: { title: 'Profil Outlet' },
+    },
+    {
+      path: '/pengaturan',
+      name: 'pengaturan',
+      component: SettingsView,
+      meta: { title: 'Pengaturan PPN' },
     },
     {
       path: '/antrean-sync',
