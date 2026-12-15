@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
+import BarcodeScanner from '@/components/BarcodeScanner.vue'
 import BaseModal from '@/components/BaseModal.vue'
 import DataList from '@/components/DataList.vue'
+import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { useToast } from '@/composables/useToast'
 import { supabase } from '@/lib/supabase'
 import type { Product } from '@/types/product'
@@ -16,11 +18,14 @@ interface StockMovementRow {
   created_at: string
 }
 
+type MobileProduct = Product & { avg_cost?: number }
+
 const PAGE_SIZE = 20
 
+const { isOnline } = useOnlineStatus()
 const { showToast } = useToast()
 
-const rows = ref<Product[]>([])
+const rows = ref<MobileProduct[]>([])
 const loading = ref(false)
 const loadingMore = ref(false)
 const hasMore = ref(false)
@@ -28,10 +33,18 @@ const page = ref(1)
 const searchQuery = ref('')
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 
+const scannerOpen = ref(false)
 const detailOpen = ref(false)
-const selectedProduct = ref<Product | null>(null)
+const selectedProduct = ref<MobileProduct | null>(null)
 const movements = ref<StockMovementRow[]>([])
 const loadingMovements = ref(false)
+
+// Penyesuaian stok sederhana
+const showAdjustForm = ref(false)
+const adjustPhysicalQty = ref<number>(0)
+const adjustKind = ref<'selisih' | 'rusak_kedaluwarsa'>('selisih')
+const adjustReason = ref('')
+const savingAdjust = ref(false)
 
 function formatRupiah(value: number): string {
   return new Intl.NumberFormat('id-ID', {
@@ -39,6 +52,26 @@ function formatRupiah(value: number): string {
     currency: 'IDR',
     maximumFractionDigits: 0,
   }).format(Number(value || 0))
+}
+
+function mapProductRow(row: Record<string, unknown>): MobileProduct {
+  const rawCats = row.categories
+  const cat = Array.isArray(rawCats) ? (rawCats[0] ?? null) : (rawCats ?? null)
+  return {
+    id: String(row.id),
+    code: String(row.code),
+    name: String(row.name),
+    category_id: row.category_id ? String(row.category_id) : null,
+    unit: String(row.unit),
+    buy_price: Number(row.buy_price),
+    sell_price: Number(row.sell_price),
+    stock: Number(row.stock),
+    min_stock: Number(row.min_stock),
+    is_active: Boolean(row.is_active),
+    created_at: String(row.created_at),
+    avg_cost: row.avg_cost !== undefined && row.avg_cost !== null ? Number(row.avg_cost) : undefined,
+    categories: cat as MobileProduct['categories'],
+  }
 }
 
 async function fetchProducts(append = false) {
@@ -52,7 +85,7 @@ async function fetchProducts(append = false) {
     let query = supabase
       .from('products')
       .select(
-        'id, code, name, category_id, unit, buy_price, sell_price, stock, min_stock, is_active, created_at, categories(id, name)',
+        'id, code, name, category_id, unit, buy_price, avg_cost, sell_price, stock, min_stock, is_active, created_at, categories(id, name)',
         { count: 'exact' }
       )
       .order('name', { ascending: true })
@@ -69,21 +102,7 @@ async function fetchProducts(append = false) {
       return
     }
 
-    const mapped: Product[] = (data ?? []).map((row) => ({
-      id: String(row.id),
-      code: String(row.code),
-      name: String(row.name),
-      category_id: row.category_id ? String(row.category_id) : null,
-      unit: String(row.unit),
-      buy_price: Number(row.buy_price),
-      sell_price: Number(row.sell_price),
-      stock: Number(row.stock),
-      min_stock: Number(row.min_stock),
-      is_active: Boolean(row.is_active),
-      created_at: String(row.created_at),
-      categories: Array.isArray(row.categories) ? row.categories[0] ?? null : row.categories,
-    }))
-
+    const mapped = (data ?? []).map((r) => mapProductRow(r as Record<string, unknown>))
     rows.value = append ? [...rows.value, ...mapped] : mapped
     hasMore.value = rows.value.length < Number(count ?? 0)
   } finally {
@@ -98,16 +117,14 @@ function loadMore() {
   void fetchProducts(true)
 }
 
-async function openDetail(product: Product) {
-  selectedProduct.value = product
-  detailOpen.value = true
+async function loadMovements(productId: string) {
   loadingMovements.value = true
   movements.value = []
   try {
     const { data, error } = await supabase
       .from('stock_movements')
       .select('id, product_id, type, qty, ref_id, note, created_at')
-      .eq('product_id', product.id)
+      .eq('product_id', productId)
       .order('created_at', { ascending: false })
       .limit(10)
 
@@ -118,6 +135,92 @@ async function openDetail(product: Product) {
     movements.value = (data ?? []) as StockMovementRow[]
   } finally {
     loadingMovements.value = false
+  }
+}
+
+async function openDetail(product: MobileProduct) {
+  selectedProduct.value = product
+  showAdjustForm.value = false
+  adjustPhysicalQty.value = product.stock
+  adjustKind.value = 'selisih'
+  adjustReason.value = ''
+  detailOpen.value = true
+  await loadMovements(product.id)
+}
+
+async function onBarcodeDetected(code: string) {
+  const clean = code.trim()
+  if (!clean) return
+
+  const { data, error } = await supabase
+    .from('products')
+    .select(
+      'id, code, name, category_id, unit, buy_price, avg_cost, sell_price, stock, min_stock, is_active, created_at, categories(id, name)'
+    )
+    .eq('code', clean)
+    .maybeSingle()
+
+  if (error) {
+    showToast('Gagal memeriksa kode barang.', 'error')
+    return
+  }
+
+  if (!data) {
+    showToast('Barang belum terdaftar', 'error')
+    return
+  }
+
+  await openDetail(mapProductRow(data as Record<string, unknown>))
+}
+
+async function submitStockAdjustment() {
+  if (!selectedProduct.value || savingAdjust.value) return
+  if (!isOnline.value) {
+    showToast('Penyesuaian stok hanya tersedia saat online.', 'error')
+    return
+  }
+
+  const newStock = Number(adjustPhysicalQty.value)
+  if (Number.isNaN(newStock) || newStock < 0) {
+    showToast('Jumlah fisik tidak boleh negatif.', 'error')
+    return
+  }
+  if (!adjustReason.value.trim()) {
+    showToast('Alasan penyesuaian stok wajib diisi.', 'error')
+    return
+  }
+
+  savingAdjust.value = true
+  try {
+    const { data, error } = await supabase.rpc('adjust_stock', {
+      p_product_id: selectedProduct.value.id,
+      p_new_stock: newStock,
+      p_note: adjustReason.value.trim(),
+      p_unit_cost: null,
+      p_adjustment_kind: adjustKind.value,
+    })
+
+    if (error) {
+      showToast(error.message || 'Gagal menyimpan penyesuaian stok.', 'error')
+      return
+    }
+
+    const res = data as { changed?: boolean; stock?: number } | null
+    if (res?.changed) {
+      selectedProduct.value = {
+        ...selectedProduct.value,
+        stock: Number(res.stock ?? newStock),
+      }
+      showToast('Penyesuaian stok berhasil disimpan.', 'success')
+    } else {
+      showToast('Stok fisik sama dengan stok sistem.', 'success')
+    }
+
+    showAdjustForm.value = false
+    page.value = 1
+    await Promise.all([fetchProducts(false), loadMovements(selectedProduct.value.id)])
+  } finally {
+    savingAdjust.value = false
   }
 }
 
@@ -134,13 +237,26 @@ onMounted(() => fetchProducts(false))
 
 <template>
   <div class="space-y-3">
-    <input
-      v-model="searchQuery"
-      type="search"
-      autocomplete="off"
-      placeholder="Cari nama atau kode produk..."
-      class="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base text-slate-900 shadow-sm"
-    />
+    <!-- Cari & Scan -->
+    <div class="flex gap-2">
+      <input
+        v-model="searchQuery"
+        type="search"
+        autocomplete="off"
+        placeholder="Cari nama atau kode..."
+        class="min-h-[44px] min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base text-slate-900 shadow-sm"
+      />
+      <button
+        type="button"
+        class="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 text-sm font-semibold text-white shadow-sm active:bg-teal-800"
+        @click="scannerOpen = true"
+      >
+        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2M7 12h10" />
+        </svg>
+        <span>Scan</span>
+      </button>
+    </div>
 
     <DataList
       :rows="rows"
@@ -177,6 +293,14 @@ onMounted(() => fetchProducts(false))
       </template>
     </DataList>
 
+    <!-- Pemindai Barcode Kamera -->
+    <BarcodeScanner
+      v-model="scannerOpen"
+      title="Scan Cek Stok"
+      @detected="onBarcodeDetected"
+    />
+
+    <!-- Detail Produk & Penyesuaian Stok -->
     <BaseModal v-model="detailOpen" :title="selectedProduct?.name || 'Detail Produk'">
       <div v-if="selectedProduct" class="space-y-4 text-sm">
         <div class="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 text-xs">
@@ -196,14 +320,88 @@ onMounted(() => fetchProducts(false))
             <div class="text-slate-500">Harga Jual</div>
             <div class="font-bold text-teal-700">{{ formatRupiah(selectedProduct.sell_price) }}</div>
           </div>
+          <div v-if="selectedProduct.avg_cost && selectedProduct.avg_cost > 0">
+            <div class="text-slate-500">Biaya Rata-rata</div>
+            <div class="font-semibold text-slate-900">{{ formatRupiah(selectedProduct.avg_cost) }}</div>
+          </div>
           <div>
             <div class="text-slate-500">Stok Saat Ini</div>
             <div class="font-bold text-slate-900">{{ selectedProduct.stock }} {{ selectedProduct.unit }}</div>
           </div>
-          <div>
-            <div class="text-slate-500">Stok Minimum</div>
-            <div class="font-semibold text-slate-900">{{ selectedProduct.min_stock }} {{ selectedProduct.unit }}</div>
+        </div>
+
+        <!-- Penyesuaian Stok Sederhana -->
+        <div class="rounded-xl border border-slate-200 p-3 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wide text-slate-700">
+              Penyesuaian Stok
+            </span>
+            <button
+              type="button"
+              class="min-h-[44px] rounded-xl border border-teal-700 px-3 text-xs font-semibold text-teal-700 active:bg-teal-50"
+              @click="showAdjustForm = !showAdjustForm"
+            >
+              {{ showAdjustForm ? 'Tutup Form' : 'Sesuaikan Stok' }}
+            </button>
           </div>
+
+          <form v-if="showAdjustForm" class="space-y-3 border-t border-slate-100 pt-3" @submit.prevent="submitStockAdjustment">
+            <div
+              v-if="!isOnline"
+              class="rounded-xl border border-red-200 bg-red-50 p-2.5 text-xs text-red-700"
+            >
+              Sedang offline. Penyesuaian stok hanya tersedia saat online.
+            </div>
+
+            <div>
+              <label class="mb-1 block text-xs font-semibold text-slate-700">
+                Jumlah Fisik ({{ selectedProduct.unit }})
+              </label>
+              <input
+                v-model.number="adjustPhysicalQty"
+                type="number"
+                inputmode="decimal"
+                autocomplete="off"
+                min="0"
+                step="any"
+                class="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 text-base text-slate-900"
+              />
+            </div>
+
+            <div>
+              <label class="mb-1 block text-xs font-semibold text-slate-700">
+                Jenis Penyesuaian
+              </label>
+              <select
+                v-model="adjustKind"
+                class="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900"
+              >
+                <option value="selisih">Selisih Stok (Opname)</option>
+                <option value="rusak_kedaluwarsa">Barang Rusak / Kedaluwarsa</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="mb-1 block text-xs font-semibold text-slate-700">
+                Alasan Wajib
+              </label>
+              <input
+                v-model="adjustReason"
+                type="text"
+                autocomplete="off"
+                placeholder="Contoh: Hitung fisik / barang rusak"
+                class="min-h-[44px] w-full rounded-xl border border-slate-300 px-3 text-base text-slate-900"
+              />
+            </div>
+
+            <button
+              type="submit"
+              :disabled="!isOnline || savingAdjust"
+              class="min-h-[44px] w-full rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white active:bg-teal-800 disabled:bg-slate-300"
+            >
+              {{ savingAdjust ? 'Menyimpan...' : 'Simpan Penyesuaian' }}
+            </button>
+          </form>
         </div>
 
         <div>
@@ -237,4 +435,3 @@ onMounted(() => fetchProducts(false))
     </BaseModal>
   </div>
 </template>
-

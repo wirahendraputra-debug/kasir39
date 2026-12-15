@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import BaseModal from '@/components/BaseModal.vue'
+import MobilePurchasesPanel from '@/components/mobile/MobilePurchasesPanel.vue'
+import { useDevice } from '@/composables/useDevice'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { useToast } from '@/composables/useToast'
@@ -65,6 +67,7 @@ const cashAccounts = ref<{ id: string; name: string; kind: string; code: string 
 const instantCashAccountId = ref('')
 const draftItems = ref<DraftItem[]>([])
 
+const { isMobile } = useDevice()
 const { isOnline } = useOnlineStatus()
 
 const saving = ref(false)
@@ -885,7 +888,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="space-y-6">
+  <MobilePurchasesPanel v-if="isMobile" />
+  <section v-else class="space-y-6">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 class="text-xl font-bold text-slate-900">Barang Masuk</h2>
