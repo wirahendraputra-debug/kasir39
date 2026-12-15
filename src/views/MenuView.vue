@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useDevice, type DisplayModePreference } from '@/composables/useDevice'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { useAppUpdate } from '@/composables/useAppUpdate'
 import { supabase } from '@/lib/supabase'
@@ -308,7 +309,35 @@ const ALL_MENUS: MenuCard[] = [
 const router = useRouter()
 const authStore = useAuthStore()
 const syncStore = useSyncStore()
+const { isMobile, displayMode, setDisplayMode } = useDevice()
 const { needRefresh } = useAppUpdate()
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
+}
+const deferredInstallPrompt = ref<BeforeInstallPromptEvent | null>(null)
+
+function onBeforeInstallPrompt(e: Event) {
+  e.preventDefault()
+  deferredInstallPrompt.value = e as BeforeInstallPromptEvent
+}
+
+async function triggerAndroidInstall() {
+  if (!deferredInstallPrompt.value) return
+  await deferredInstallPrompt.value.prompt()
+  await deferredInstallPrompt.value.userChoice
+  deferredInstallPrompt.value = null
+}
+
+async function handleLogout() {
+  await authStore.signOut()
+  await router.replace('/login')
+}
+
+const mobileMenus = computed(() =>
+  ALL_MENUS.filter((item) => item.to !== '/' && authStore.hasAccess(item.to))
+)
 
 const selectedIndex = ref(0)
 const cardRefs = ref<HTMLButtonElement[]>([])
@@ -501,13 +530,109 @@ useKeyboardShortcuts(
 )
 
 onMounted(() => {
-  searchInput.value?.focus()
-  fetchTodaySales()
+  window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt)
+  if (!isMobile.value) {
+    searchInput.value?.focus()
+    fetchTodaySales()
+  }
+})
+
+onUnmounted(() => {
+  window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt)
 })
 </script>
 
 <template>
-  <section class="mx-auto max-w-5xl space-y-5">
+  <!-- Tampilan Menu Mobile -->
+  <section v-if="isMobile" class="space-y-4">
+    <!-- Daftar Sisa Menu -->
+    <div class="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+      <h2 class="mb-2 px-1 text-xs font-bold uppercase tracking-wide text-slate-500">
+        Daftar Menu
+      </h2>
+      <div class="divide-y divide-slate-100">
+        <button
+          v-for="item in mobileMenus"
+          :key="item.to"
+          type="button"
+          class="flex min-h-[48px] w-full items-center justify-between gap-3 px-2 py-2.5 text-left active:bg-slate-50"
+          @click="openMenu(item.to)"
+        >
+          <div class="min-w-0">
+            <div class="text-sm font-semibold text-slate-900">{{ item.label }}</div>
+            <div class="truncate text-xs text-slate-500">{{ item.description }}</div>
+          </div>
+          <svg class="h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Pengaturan Tampilan -->
+    <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-2.5">
+      <h3 class="text-xs font-bold uppercase tracking-wide text-slate-500">Mode Tampilan</h3>
+      <div class="grid grid-cols-3 gap-2">
+        <button
+          v-for="opt in [
+            { value: 'auto', label: 'Otomatis' },
+            { value: 'mobile', label: 'Tampilan HP' },
+            { value: 'desktop', label: 'Desktop' },
+          ]"
+          :key="opt.value"
+          type="button"
+          class="min-h-[44px] rounded-xl border px-2 text-xs font-semibold"
+          :class="
+            displayMode === opt.value
+              ? 'border-teal-700 bg-teal-700 text-white'
+              : 'border-slate-300 bg-white text-slate-700'
+          "
+          @click="setDisplayMode(opt.value as DisplayModePreference)"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Pasang Aplikasi PWA -->
+    <div class="rounded-2xl border border-teal-200 bg-teal-50 p-4 space-y-2">
+      <h3 class="text-xs font-bold uppercase tracking-wide text-teal-900">
+        Pasang Aplikasi di HP
+      </h3>
+      <button
+        v-if="deferredInstallPrompt"
+        type="button"
+        class="min-h-[44px] w-full rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white active:bg-teal-800"
+        @click="triggerAndroidInstall"
+      >
+        Pasang Pouchy POS (Android)
+      </button>
+      <p class="text-xs text-teal-900 leading-relaxed">
+        <strong>Untuk iPhone (Safari):</strong> Ketuk ikon <strong>Bagikan (Share)</strong> di bagian bawah layar Safari, lalu pilih <strong>"Tambahkan ke Layar Utama"</strong> (Add to Home Screen).
+      </p>
+    </div>
+
+    <!-- Ganti Role & Logout -->
+    <div class="grid grid-cols-2 gap-2.5">
+      <button
+        type="button"
+        class="min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 active:bg-slate-100"
+        @click="handleSwitchRole"
+      >
+        Ganti Role
+      </button>
+      <button
+        type="button"
+        class="min-h-[44px] rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white active:bg-red-700"
+        @click="handleLogout"
+      >
+        Keluar
+      </button>
+    </div>
+  </section>
+
+  <!-- Tampilan Menu Desktop -->
+  <section v-else class="mx-auto max-w-5xl space-y-5">
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div>
         <h2 class="text-xl font-bold text-slate-900">Menu Utama</h2>

@@ -3,6 +3,8 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import BaseModal from '@/components/BaseModal.vue'
 import DataTable, { type TableColumn } from '@/components/DataTable.vue'
 import ImportProductsModal from '@/components/ImportProductsModal.vue'
+import MobileProductsPanel from '@/components/mobile/MobileProductsPanel.vue'
+import { useDevice } from '@/composables/useDevice'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { useToast } from '@/composables/useToast'
 import { supabase } from '@/lib/supabase'
@@ -30,6 +32,7 @@ const totalCount = ref(0)
 const currentPage = ref(1)
 const loading = ref(false)
 const pageError = ref('')
+const { isMobile } = useDevice()
 const { showToast } = useToast()
 
 watch(pageError, (msg) => {
@@ -575,7 +578,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="space-y-4">
+  <MobileProductsPanel v-if="isMobile" />
+  <section v-else class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 class="text-xl font-bold text-slate-900">Produk</h2>

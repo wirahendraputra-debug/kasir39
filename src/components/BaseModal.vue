@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
+import { useDevice } from '@/composables/useDevice'
 
 const props = withDefaults(
   defineProps<{
@@ -17,6 +18,7 @@ const emit = defineEmits<{
   close: []
 }>()
 
+const { isMobile } = useDevice()
 const modalRef = ref<HTMLElement | null>(null)
 let previousFocused: HTMLElement | null = null
 
@@ -94,7 +96,8 @@ watch(
   <Teleport to="body">
     <div
       v-if="modelValue"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      class="fixed inset-0 z-50 flex bg-slate-900/50"
+      :class="isMobile ? 'items-end justify-center p-0' : 'items-center justify-center p-4'"
       @mousedown.self="closeModal"
     >
       <div
@@ -103,23 +106,28 @@ watch(
         aria-modal="true"
         :aria-label="title"
         tabindex="-1"
-        class="w-full rounded-lg border border-slate-200 bg-white shadow-lg focus:outline-none"
-        :class="maxWidth"
+        class="w-full border border-slate-200 bg-white shadow-lg focus:outline-none"
+        :class="
+          isMobile
+            ? 'mobile-shell safe-area-bottom max-h-[90dvh] overflow-y-auto rounded-t-2xl'
+            : ['rounded-lg', maxWidth]
+        "
         @keydown="handleKeyDown"
       >
-        <div class="flex items-center justify-between border-b border-slate-200 px-5 py-3">
+        <div class="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
           <h3 class="text-base font-bold text-slate-900">{{ title }}</h3>
           <button
             type="button"
             aria-label="Tutup modal"
-            class="rounded px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            class="rounded font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            :class="isMobile ? 'min-h-[44px] min-w-[44px] px-3 text-sm' : 'px-2 py-1 text-xs'"
             @click="closeModal"
           >
-            Esc
+            {{ isMobile ? 'Tutup' : 'Esc' }}
           </button>
         </div>
 
-        <div class="p-5">
+        <div :class="isMobile ? 'p-4' : 'p-5'">
           <slot />
         </div>
       </div>

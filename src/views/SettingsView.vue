@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import BaseModal from '@/components/BaseModal.vue'
+import { useDevice, type DisplayModePreference } from '@/composables/useDevice'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { useToast } from '@/composables/useToast'
 import { offlineDb } from '@/lib/offlineDb'
@@ -9,6 +10,7 @@ import { supabase } from '@/lib/supabase'
 import type { PaymentMethod, PaymentMethodKind } from '@/types/sale'
 
 const router = useRouter()
+const { displayMode, setDisplayMode } = useDevice()
 const { showToast } = useToast()
 
 const ppnDefaultRate = ref<number>(11)
@@ -276,8 +278,35 @@ onMounted(async () => {
     <div>
       <h2 class="text-xl font-bold text-slate-900">Pengaturan</h2>
       <p class="text-xs text-slate-600">
-        Atur tarif PPN default dan perlakuan PPN masukan terhadap modal harga beli barang.
+        Atur tarif PPN default, perlakuan PPN masukan terhadap modal harga beli barang, dan mode tampilan.
       </p>
+    </div>
+
+    <div class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm space-y-2">
+      <h3 class="text-sm font-bold text-slate-900">Mode Tampilan</h3>
+      <p class="text-xs text-slate-600">
+        Pilih Otomatis agar sistem menyesuaikan ukuran layar, atau paksa Tampilan HP / Desktop.
+      </p>
+      <div class="flex flex-wrap gap-2 pt-1">
+        <button
+          v-for="opt in [
+            { value: 'auto', label: 'Otomatis' },
+            { value: 'mobile', label: 'Tampilan HP' },
+            { value: 'desktop', label: 'Tampilan Desktop' },
+          ]"
+          :key="opt.value"
+          type="button"
+          class="rounded-md border px-3 py-1.5 text-xs font-semibold"
+          :class="
+            displayMode === opt.value
+              ? 'border-teal-700 bg-teal-700 text-white'
+              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+          "
+          @click="setDisplayMode(opt.value as DisplayModePreference)"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
     </div>
 
     <form

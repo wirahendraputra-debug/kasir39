@@ -9,6 +9,25 @@
   }
 }
 
+.mobile-viewport-height {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.safe-area-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.mobile-shell input,
+.mobile-shell select,
+.mobile-shell textarea {
+  font-size: 16px;
+}
+
 @page {
   size: 58mm auto;
   margin: 0;

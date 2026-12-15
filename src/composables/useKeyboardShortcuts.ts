@@ -1,4 +1,5 @@
 import { onMounted, onUnmounted, ref } from 'vue'
+import { useDevice } from '@/composables/useDevice'
 
 export interface ShortcutItem {
   key: string
@@ -45,6 +46,8 @@ export function useKeyboardShortcuts(
   hints: ShortcutHint[] = []
 ) {
   function handleKeyDown(event: KeyboardEvent) {
+    const { isMobile } = useDevice()
+    if (isMobile.value) return
     if (isForbiddenShortcut(event)) return
 
     const inInput = isEditableElement(event.target)

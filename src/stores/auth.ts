@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { useOutletStore } from '@/stores/outlet'
+import { useDevice } from '@/composables/useDevice'
 
 export interface ActiveRole {
   id: string
@@ -88,14 +89,15 @@ export const useAuthStore = defineStore('auth', () => {
 
   function hasAccess(path: string): boolean {
     if (!activeRole.value) return false
-    if (path === '/menu' || path === '/versi' || path === '/antrean-sync') return true
+    if (path === '/menu' || path === '/beranda' || path === '/versi' || path === '/antrean-sync') return true
     if (activeRole.value.role_type === 'admin') return true
     return activeRole.value.allowed_menus.includes(path)
   }
 
   function getDefaultRoute(): string {
     if (!activeRole.value) return '/pilih-role'
-    return '/menu'
+    const { isMobile } = useDevice()
+    return isMobile.value ? '/beranda' : '/menu'
   }
 
   async function init(): Promise<void> {

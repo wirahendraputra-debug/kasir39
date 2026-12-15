@@ -3,6 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import BaseModal from '@/components/BaseModal.vue'
 import DataTable, { type TableColumn } from '@/components/DataTable.vue'
+import MobilePayablesPanel from '@/components/mobile/MobilePayablesPanel.vue'
+import { useDevice } from '@/composables/useDevice'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { useToast } from '@/composables/useToast'
 import { supabase } from '@/lib/supabase'
@@ -42,6 +44,7 @@ const supplierSummaryColumns: TableColumn[] = [
 ]
 
 const router = useRouter()
+const { isMobile } = useDevice()
 const { showToast } = useToast()
 const viewMode = ref<ViewMode>('receipts')
 
@@ -501,7 +504,8 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <MobilePayablesPanel v-if="isMobile" />
+  <div v-else class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 class="text-xl font-bold text-slate-900">Hutang Supplier</h2>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
+import MobileReportsPanel from '@/components/mobile/MobileReportsPanel.vue'
+import { useDevice } from '@/composables/useDevice'
 import { useToast } from '@/composables/useToast'
 import { supabase } from '@/lib/supabase'
 import { downloadCsvFile } from '@/utils/csv'
@@ -110,6 +112,7 @@ const exportingTable = ref('')
 const exportingAll = ref(false)
 const backupStatus = ref('')
 const backupError = ref('')
+const { isMobile } = useDevice()
 const { showToast } = useToast()
 
 watch(reportError, (msg) => {
@@ -412,7 +415,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="space-y-6">
+  <MobileReportsPanel v-if="isMobile" />
+  <section v-else class="space-y-6">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 class="text-xl font-bold text-slate-900">Laporan &amp; Backup</h2>
