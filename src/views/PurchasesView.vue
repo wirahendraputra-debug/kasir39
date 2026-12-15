@@ -61,6 +61,8 @@ const ppnRate = ref<number>(11)
 const ppnAsCost = ref<boolean>(true)
 const payFullOnReceive = ref(false)
 const instantPayMethod = ref<PaymentMethod>('tunai')
+const cashAccounts = ref<{ id: string; name: string; kind: string; code: string }[]>([])
+const instantCashAccountId = ref('')
 const draftItems = ref<DraftItem[]>([])
 
 const { isOnline } = useOnlineStatus()
@@ -300,6 +302,32 @@ function focusDraftRow(index: number) {
   })
 }
 
+async function fetchCashAccounts() {
+  const { data } = await supabase
+    .from('cash_accounts')
+    .select('id, name, kind, accounts(code)')
+    .eq('is_active', true)
+    .order('name', { ascending: true })
+
+  const mapped = (data ?? []).map((row) => {
+    const acc = Array.isArray(row.accounts) ? row.accounts[0] : row.accounts
+    return {
+      id: String(row.id),
+      name: String(row.name),
+      kind: String(row.kind),
+      code: String(acc?.code ?? ''),
+    }
+  })
+  cashAccounts.value = mapped
+  const defaultCash =
+    mapped.find((c) => c.code === '1111') ??
+    mapped.find((c) => c.kind === 'kas') ??
+    mapped[0]
+  if (defaultCash && !instantCashAccountId.value) {
+    instantCashAccountId.value = defaultCash.id
+  }
+}
+
 async function fetchSuppliers() {
   const { data } = await supabase
     .from('suppliers')
@@ -333,8 +361,9 @@ async function fetchPurchases() {
     const { data } = await supabase
       .from('purchases')
       .select(
-        'id, supplier_id, date, due_date, supplier_invoice_no, supplier_tax_invoice_no, subtotal, discount_type, discount_value, discount_amount, ppn_mode, ppn_rate, dpp, ppn_amount, total, note, request_id, created_at, suppliers(name), purchase_items(id, product_id, qty, buy_price, discount_type, discount_value, discount_amount, line_total, effective_unit_cost, products(code, name, unit))'
+        'id, supplier_id, date, due_date, supplier_invoice_no, supplier_tax_invoice_no, subtotal, discount_type, discount_value, discount_amount, ppn_mode, ppn_rate, dpp, ppn_amount, total, note, kind, request_id, created_at, suppliers(name), purchase_items(id, product_id, qty, buy_price, discount_type, discount_value, discount_amount, line_total, effective_unit_cost, products(code, name, unit))'
       )
+      .eq('kind', 'barang')
       .order('created_at', { ascending: false })
       .limit(20)
 
@@ -668,6 +697,7 @@ async function savePurchase() {
           p_reference: '',
           p_note: 'Bayar lunas saat terima',
           p_allocations: [{ purchase_id: createdPurchaseId, amount: payTotal }],
+          p_cash_account_id: instantCashAccountId.value || null,
         })
 
         if (payError) {
@@ -846,7 +876,7 @@ useKeyboardShortcuts(
 
 onMounted(async () => {
   productSearchInput.value?.focus()
-  await Promise.all([fetchSettings(), fetchSuppliers(), fetchPurchases()])
+  await Promise.all([fetchSettings(), fetchSuppliers(), fetchCashAccounts(), fetchPurchases()])
 })
 
 onUnmounted(() => {
@@ -1240,6 +1270,16 @@ onUnmounted(() => {
                 <option value="tunai">Tunai</option>
                 <option value="transfer">Transfer</option>
                 <option value="lainnya">Lainnya</option>
+              </select>
+              <select
+                v-if="payFullOnReceive"
+                v-model="instantCashAccountId"
+                aria-label="Dibayar dari akun kas atau bank"
+                class="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+              >
+                <option v-for="ca in cashAccounts" :key="ca.id" :value="ca.id">
+                  {{ ca.code ? `${ca.code} - ` : '' }}{{ ca.name }}
+                </option>
               </select>
             </div>
           </div>

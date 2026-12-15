@@ -17,6 +17,8 @@ export interface PendingSaleRecord {
   total: number
   paid: number
   change: number
+  payment_method_code?: string
+  payment_reference?: string
   status: PendingSaleStatus
   retry_count: number
   next_retry_at: number | null

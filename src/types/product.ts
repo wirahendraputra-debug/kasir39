@@ -14,6 +14,8 @@ export interface Product {
   sell_price: number
   stock: number
   min_stock: number
+  inventory_value?: number
+  avg_cost?: number
   is_active: boolean
   created_at: string
   categories?: ProductCategoryRef | null

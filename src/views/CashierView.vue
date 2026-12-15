@@ -20,7 +20,13 @@ import { useOutletStore } from '@/stores/outlet'
 import { useSyncStore } from '@/stores/sync'
 import { parseOnlyQtyCommand, parseQtyAndKeyword } from '@/utils/qtyPrefix'
 import type { Product } from '@/types/product'
-import type { CashierSession, ReceiptData, SaleItemRecord, SaleRecord } from '@/types/sale'
+import type {
+  CashierSession,
+  PaymentMethod,
+  ReceiptData,
+  SaleItemRecord,
+  SaleRecord,
+} from '@/types/sale'
 import type { PendingSaleItem } from '@/types/sync'
 
 interface CartUnitOption {
@@ -163,6 +169,76 @@ watch(lastSaleSuccess, (info) => {
 const payModalOpen = ref(false)
 const paidAmount = ref(0)
 const payInput = ref<HTMLInputElement | null>(null)
+const paymentRefInput = ref<HTMLInputElement | null>(null)
+
+const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [
+  {
+    id: 'default-tunai',
+    code: 'tunai',
+    name: 'Tunai',
+    kind: 'tunai',
+    is_active: true,
+    sort_order: 1,
+    account_id: null,
+    created_at: '',
+  },
+  {
+    id: 'default-qris',
+    code: 'qris',
+    name: 'QRIS',
+    kind: 'digital',
+    is_active: true,
+    sort_order: 2,
+    account_id: null,
+    created_at: '',
+  },
+  {
+    id: 'default-transfer',
+    code: 'transfer',
+    name: 'Transfer Bank',
+    kind: 'bank',
+    is_active: true,
+    sort_order: 3,
+    account_id: null,
+    created_at: '',
+  },
+]
+
+const paymentMethods = ref<PaymentMethod[]>([...DEFAULT_PAYMENT_METHODS])
+const selectedPaymentMethodCode = ref<string>('tunai')
+const paymentReference = ref('')
+
+const activePaymentMethods = computed(() => {
+  const list = paymentMethods.value.filter((m) => m.is_active)
+  return list.length > 0 ? list : DEFAULT_PAYMENT_METHODS
+})
+
+const activePaymentMethod = computed(
+  () =>
+    activePaymentMethods.value.find((m) => m.code === selectedPaymentMethodCode.value) ??
+    activePaymentMethods.value[0]
+)
+
+const isCashPayment = computed(() => activePaymentMethod.value.kind === 'tunai')
+
+function paymentMethodLabel(code?: string): string {
+  const found = paymentMethods.value.find((m) => m.code === (code || 'tunai'))
+  if (found) return found.name
+  if (code === 'qris') return 'QRIS'
+  if (code === 'transfer') return 'Transfer Bank'
+  return 'Tunai'
+}
+
+async function loadLocalPaymentMethods() {
+  try {
+    const localMethods = await offlineDb.payment_methods.orderBy('sort_order').toArray()
+    if (localMethods.length > 0) {
+      paymentMethods.value = localMethods
+    }
+  } catch {
+    // Gunakan default jika Dexie belum punya data
+  }
+}
 const payError = ref('')
 const paying = ref(false)
 
@@ -545,6 +621,8 @@ async function getLocalHistorySales(txDate: string): Promise<SaleRecord[]> {
       total: Number(r.total),
       paid: Number(r.paid),
       change: Number(r.change),
+      payment_method_code: r.payment_method_code || 'tunai',
+      payment_reference: r.payment_reference || '',
       status: 'completed' as const,
       void_reason: '',
       voided_at: null,
@@ -588,7 +666,7 @@ async function fetchSessionHistory() {
     const { data, error } = await supabase
       .from('sales')
       .select(
-        'id, number, total, paid, change, status, void_reason, voided_at, created_at, sale_items(id, product_id, qty, price, buy_price, products(code, name, unit))'
+        'id, number, total, paid, change, payment_method_code, payment_reference, status, void_reason, voided_at, created_at, sale_items(id, product_id, qty, price, buy_price, products(code, name, unit))'
       )
       .or(
         `transaction_date.eq.${txDate},and(transaction_date.is.null,created_at.gte.${startIso},created_at.lt.${endIso})`
@@ -656,6 +734,9 @@ function reprintFromHistory(sale: SaleRecord) {
     total: sale.total,
     paid: sale.paid,
     change: sale.change,
+    paymentMethodCode: sale.payment_method_code || 'tunai',
+    paymentMethodName: paymentMethodLabel(sale.payment_method_code),
+    paymentReference: sale.payment_reference || '',
     items: (sale.sale_items ?? []).map((item) => ({
       name: item.products?.name ?? 'Produk',
       qty: item.qty,
@@ -1178,6 +1259,8 @@ function openPayModal() {
       return
     }
   }
+  selectedPaymentMethodCode.value = 'tunai'
+  paymentReference.value = ''
   paidAmount.value = totalBelanja.value
   payError.value = ''
   payModalOpen.value = true
@@ -1185,6 +1268,50 @@ function openPayModal() {
     payInput.value?.focus()
     payInput.value?.select()
   })
+}
+
+function selectPaymentMethod(code: string) {
+  selectedPaymentMethodCode.value = code
+  const chosen = activePaymentMethods.value.find((m) => m.code === code)
+  if (chosen && chosen.kind !== 'tunai') {
+    paidAmount.value = totalBelanja.value
+    nextTick(() => {
+      paymentRefInput.value?.focus()
+    })
+  } else {
+    nextTick(() => {
+      payInput.value?.focus()
+      payInput.value?.select()
+    })
+  }
+}
+
+function handlePayModalKeyDown(event: KeyboardEvent) {
+  const methods = activePaymentMethods.value
+  if (methods.length === 0) return
+
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    if (event.target === paymentRefInput.value) return
+    event.preventDefault()
+    const curIdx = methods.findIndex((m) => m.code === selectedPaymentMethodCode.value)
+    const baseIdx = curIdx >= 0 ? curIdx : 0
+    const delta = event.key === 'ArrowRight' ? 1 : -1
+    const nextIdx = (baseIdx + delta + methods.length) % methods.length
+    selectPaymentMethod(methods[nextIdx].code)
+    return
+  }
+
+  if (
+    (event.key === '1' || event.key === '2' || event.key === '3') &&
+    event.target !== payInput.value &&
+    event.target !== paymentRefInput.value
+  ) {
+    const idx = Number(event.key) - 1
+    if (methods[idx]) {
+      event.preventDefault()
+      selectPaymentMethod(methods[idx].code)
+    }
+  }
 }
 
 async function saveOfflinePendingSale(paid: number) {
@@ -1217,6 +1344,8 @@ async function saveOfflinePendingSale(paid: number) {
     total,
     paid,
     change,
+    payment_method_code: activePaymentMethod.value.code,
+    payment_reference: isCashPayment.value ? '' : paymentReference.value.trim(),
     status: 'pending',
     retry_count: 0,
     next_retry_at: null,
@@ -1251,6 +1380,9 @@ async function saveOfflinePendingSale(paid: number) {
     total,
     paid,
     change,
+    paymentMethodCode: activePaymentMethod.value.code,
+    paymentMethodName: activePaymentMethod.value.name,
+    paymentReference: isCashPayment.value ? '' : paymentReference.value.trim(),
     items: cart.value.map((item) => {
       const unitLabel =
         item.unitOptions.find((u) => u.unitId === item.selectedUnitId)?.label ?? item.baseUnit
@@ -1277,7 +1409,11 @@ async function submitPayment() {
   if (paying.value) return
   payError.value = ''
 
-  const paid = Number(paidAmount.value)
+  const paid = isCashPayment.value ? Number(paidAmount.value) : totalBelanja.value
+  const refText = isCashPayment.value ? '' : paymentReference.value.trim()
+  const pmCode = activePaymentMethod.value.code
+  const pmName = activePaymentMethod.value.name
+
   if (Number.isNaN(paid) || paid < totalBelanja.value) {
     payError.value = 'Uang dibayar kurang dari total belanja.'
     payInput.value?.focus()
@@ -1303,6 +1439,8 @@ async function submitPayment() {
       p_paid: paid,
       p_items: itemsPayload,
       p_session_id: activeSession.value?.id ?? null,
+      p_payment_method_code: pmCode,
+      p_payment_reference: refText,
     })
 
     if (error) {
@@ -1340,6 +1478,9 @@ async function submitPayment() {
       total: lastSaleSuccess.value.total,
       paid: lastSaleSuccess.value.paid,
       change: lastSaleSuccess.value.change,
+      paymentMethodCode: pmCode,
+      paymentMethodName: pmName,
+      paymentReference: refText,
       items: cart.value.map((item) => {
         const unitLabel =
           item.unitOptions.find((u) => u.unitId === item.selectedUnitId)?.label ?? item.baseUnit
@@ -1600,6 +1741,7 @@ onMounted(async () => {
   if (localCount === 0 && isOnline.value) {
     await masterSyncStore.pullMasterData()
   }
+  await loadLocalPaymentMethods()
   await fetchActiveSession()
 })
 
@@ -1949,7 +2091,7 @@ onUnmounted(() => {
     </div>
 
     <BaseModal v-model="payModalOpen" title="Pembayaran (F9)">
-      <form class="space-y-4" @submit.prevent="submitPayment">
+      <form class="space-y-4" @submit.prevent="submitPayment" @keydown="handlePayModalKeyDown">
         <div
           v-if="payError"
           role="alert"
@@ -1966,49 +2108,95 @@ onUnmounted(() => {
         </div>
 
         <div>
-          <label for="uang-dibayar" class="block text-sm font-medium text-slate-700">
-            Uang Dibayar
-          </label>
-          <input
-            id="uang-dibayar"
-            ref="payInput"
-            v-model.number="paidAmount"
-            data-autofocus
-            type="number"
-            min="0"
-            step="1"
-            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 text-right text-xl font-bold text-slate-900"
-          />
-
-          <div class="mt-2 flex flex-wrap gap-1.5">
+          <div class="mb-1.5 flex items-center justify-between text-xs font-medium text-slate-700">
+            <span>Metode Pembayaran</span>
+            <span class="text-slate-500">← / → atau 1-3</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
             <button
+              v-for="(pm, idx) in activePaymentMethods"
+              :key="pm.code"
               type="button"
-              class="rounded border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-              @click="paidAmount = totalBelanja"
+              class="rounded-md border px-3 py-2 text-center text-xs font-semibold transition-colors"
+              :class="
+                selectedPaymentMethodCode === pm.code
+                  ? 'border-teal-600 bg-teal-50 text-teal-900 ring-1 ring-teal-600'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              "
+              @click="selectPaymentMethod(pm.code)"
             >
-              Uang Pas
-            </button>
-            <button
-              v-for="nominal in [10000, 20000, 50000, 100000]"
-              :key="nominal"
-              type="button"
-              class="rounded border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-              @click="paidAmount = nominal"
-            >
-              {{ formatCurrency(nominal) }}
+              <span class="mr-1 font-mono text-[10px] text-slate-500">[{{ idx + 1 }}]</span>
+              {{ pm.name }}
             </button>
           </div>
         </div>
 
-        <div class="flex items-center justify-between rounded-md border border-slate-200 px-4 py-3">
-          <span class="text-sm font-medium text-slate-700">Kembalian</span>
-          <span
-            class="text-xl font-extrabold"
-            :class="changeAmount >= 0 ? 'text-emerald-700' : 'text-red-600'"
-          >
-            {{ formatCurrency(changeAmount) }}
-          </span>
-        </div>
+        <template v-if="isCashPayment">
+          <div>
+            <label for="uang-dibayar" class="block text-sm font-medium text-slate-700">
+              Uang Dibayar
+            </label>
+            <input
+              id="uang-dibayar"
+              ref="payInput"
+              v-model.number="paidAmount"
+              data-autofocus
+              type="number"
+              min="0"
+              step="1"
+              class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 text-right text-xl font-bold text-slate-900"
+            />
+
+            <div class="mt-2 flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                class="rounded border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                @click="paidAmount = totalBelanja"
+              >
+                Uang Pas
+              </button>
+              <button
+                v-for="nominal in [10000, 20000, 50000, 100000]"
+                :key="nominal"
+                type="button"
+                class="rounded border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                @click="paidAmount = nominal"
+              >
+                {{ formatCurrency(nominal) }}
+              </button>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between rounded-md border border-slate-200 px-4 py-3">
+            <span class="text-sm font-medium text-slate-700">Kembalian</span>
+            <span
+              class="text-xl font-extrabold"
+              :class="changeAmount >= 0 ? 'text-emerald-700' : 'text-red-600'"
+            >
+              {{ formatCurrency(changeAmount) }}
+            </span>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="rounded-md border border-teal-200 bg-teal-50/70 px-4 py-3 text-xs text-teal-900">
+            Jumlah bayar otomatis sesuai total (<strong>{{ formatCurrency(totalBelanja) }}</strong>), tanpa kembalian.
+          </div>
+
+          <div>
+            <label for="referensi-bayar" class="block text-sm font-medium text-slate-700">
+              No. Referensi {{ activePaymentMethod.name }} (Opsional)
+            </label>
+            <input
+              id="referensi-bayar"
+              ref="paymentRefInput"
+              v-model="paymentReference"
+              type="text"
+              placeholder="Contoh: kode approval / bukti transfer"
+              class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
+            />
+          </div>
+        </template>
 
         <div class="flex justify-end gap-2 pt-2">
           <button
@@ -2020,7 +2208,7 @@ onUnmounted(() => {
           </button>
           <button
             type="submit"
-            :disabled="paying || changeAmount < 0"
+            :disabled="paying || (isCashPayment && changeAmount < 0)"
             class="rounded-md bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {{ paying ? 'Memproses...' : 'Selesaikan Bayar (Enter)' }}
@@ -2286,6 +2474,7 @@ onUnmounted(() => {
               <tr>
                 <th class="px-3 py-2 text-left">No. Struk</th>
                 <th class="px-3 py-2 text-left">Jam</th>
+                <th class="px-3 py-2 text-left">Metode</th>
                 <th class="px-3 py-2 text-left">Item</th>
                 <th class="px-3 py-2 text-right">Total</th>
                 <th class="px-3 py-2 text-center">Status</th>
@@ -2294,12 +2483,12 @@ onUnmounted(() => {
             </thead>
             <tbody class="divide-y divide-slate-200 bg-white">
               <tr v-if="loadingHistory">
-                <td colspan="6" class="px-3 py-6 text-center text-slate-500">
+                <td colspan="7" class="px-3 py-6 text-center text-slate-500">
                   Memuat riwayat transaksi...
                 </td>
               </tr>
               <tr v-else-if="historySales.length === 0">
-                <td colspan="6" class="px-3 py-6 text-center text-slate-500">
+                <td colspan="7" class="px-3 py-6 text-center text-slate-500">
                   Belum ada transaksi pada tanggal {{ activeSession.transaction_date }}.
                 </td>
               </tr>
@@ -2320,6 +2509,14 @@ onUnmounted(() => {
                   {{ sale.number }}
                 </td>
                 <td class="px-3 py-2 text-slate-600">{{ formatDateTime(sale.created_at) }}</td>
+                <td class="px-3 py-2">
+                  <div class="font-medium text-slate-800">
+                    {{ paymentMethodLabel(sale.payment_method_code) }}
+                  </div>
+                  <div v-if="sale.payment_reference" class="font-mono text-[10px] text-slate-500">
+                    {{ sale.payment_reference }}
+                  </div>
+                </td>
                 <td class="px-3 py-2 text-slate-700">
                   {{
                     (sale.sale_items ?? [])

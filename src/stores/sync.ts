@@ -152,6 +152,8 @@ export const useSyncStore = defineStore('sync', () => {
         p_total: Number(item.total),
         p_paid: Number(item.paid),
         p_change: Number(item.change),
+        p_payment_method_code: item.payment_method_code || 'tunai',
+        p_payment_reference: item.payment_reference || '',
       })
 
       if (error) {
@@ -290,6 +292,8 @@ export const useSyncStore = defineStore('sync', () => {
     total: number
     paid: number
     change: number
+    payment_method_code?: string
+    payment_reference?: string
   }): Promise<PendingSaleRecord> {
     const nowIso = new Date().toISOString()
     const record: PendingSaleRecord = {
@@ -300,6 +304,8 @@ export const useSyncStore = defineStore('sync', () => {
       total: input.total,
       paid: input.paid,
       change: input.change,
+      payment_method_code: input.payment_method_code || 'tunai',
+      payment_reference: input.payment_reference || '',
       status: 'pending',
       retry_count: 0,
       next_retry_at: null,

@@ -12,6 +12,7 @@ import type { ReceiptData, SaleRecord } from '@/types/sale'
 const columns: TableColumn[] = [
   { key: 'number', label: 'No. Struk', width: 'w-44' },
   { key: 'created_at', label: 'Waktu', width: 'w-40' },
+  { key: 'payment_method_code', label: 'Metode', width: 'w-28' },
   { key: 'total', label: 'Total', width: 'w-32', align: 'right' },
   { key: 'paid', label: 'Bayar', width: 'w-32', align: 'right' },
   { key: 'change', label: 'Kembali', width: 'w-28', align: 'right' },
@@ -105,7 +106,7 @@ async function fetchSales() {
     let query = supabase
       .from('sales')
       .select(
-        'id, number, total, paid, change, status, void_reason, voided_at, created_at, transaction_date, sale_items(id, product_id, qty, price, buy_price, products(code, name, unit))',
+        'id, number, total, paid, change, payment_method_code, payment_reference, status, void_reason, voided_at, created_at, transaction_date, sale_items(id, product_id, qty, price, buy_price, products(code, name, unit))',
         { count: 'exact' }
       )
       .order('created_at', { ascending: false })
@@ -206,6 +207,12 @@ function moveSelection(delta: number) {
   }
 }
 
+function paymentMethodLabel(code?: string): string {
+  if (code === 'qris') return 'QRIS'
+  if (code === 'transfer') return 'Transfer Bank'
+  return 'Tunai'
+}
+
 function openReceiptModal(sale: SaleRecord) {
   activeReceipt.value = {
     number: sale.number,
@@ -215,6 +222,9 @@ function openReceiptModal(sale: SaleRecord) {
     total: sale.total,
     paid: sale.paid,
     change: sale.change,
+    paymentMethodCode: sale.payment_method_code || 'tunai',
+    paymentMethodName: paymentMethodLabel(sale.payment_method_code),
+    paymentReference: sale.payment_reference || '',
     items: (sale.sale_items ?? []).map((item) => ({
       name: item.products?.name ?? 'Produk',
       qty: item.qty,
@@ -446,6 +456,15 @@ onUnmounted(() => {
 
       <template #cell-created_at="{ row }">
         <span class="text-xs text-slate-600">{{ formatDateTime(row.created_at) }}</span>
+      </template>
+
+      <template #cell-payment_method_code="{ row }">
+        <div class="text-xs font-medium text-slate-800">
+          {{ paymentMethodLabel(row.payment_method_code) }}
+        </div>
+        <div v-if="row.payment_reference" class="font-mono text-[10px] text-slate-500">
+          {{ row.payment_reference }}
+        </div>
       </template>
 
       <template #cell-total="{ row }">

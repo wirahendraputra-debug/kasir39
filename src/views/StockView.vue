@@ -41,6 +41,8 @@ const searchInput = ref<HTMLInputElement | null>(null)
 const adjustModalOpen = ref(false)
 const adjustingProduct = ref<Product | null>(null)
 const formNewStock = ref(0)
+const formUnitCost = ref(0)
+const formAdjustmentKind = ref<'selisih' | 'rusak_kedaluwarsa'>('selisih')
 const formNote = ref('')
 const formError = ref('')
 const savingAdjust = ref(false)
@@ -163,6 +165,8 @@ function moveSelection(delta: number) {
 function openAdjustModal(product: Product) {
   adjustingProduct.value = product
   formNewStock.value = product.stock
+  formUnitCost.value = Number(product.avg_cost || product.buy_price || 0)
+  formAdjustmentKind.value = 'selisih'
   formNote.value = product.stock === 0 ? 'Stok awal' : ''
   formError.value = ''
   adjustModalOpen.value = true
@@ -184,6 +188,11 @@ async function saveAdjustment() {
     return
   }
 
+  if (stockDiff.value > 0 && (Number.isNaN(Number(formUnitCost.value)) || Number(formUnitCost.value) < 0)) {
+    formError.value = 'Harga modal per satuan tidak boleh negatif.'
+    return
+  }
+
   savingAdjust.value = true
   formError.value = ''
   try {
@@ -191,6 +200,8 @@ async function saveAdjustment() {
       p_product_id: adjustingProduct.value.id,
       p_new_stock: newStock,
       p_note: cleanNote,
+      p_unit_cost: stockDiff.value > 0 ? Number(formUnitCost.value) : null,
+      p_adjustment_kind: formAdjustmentKind.value,
     })
 
     if (error) {
@@ -217,7 +228,7 @@ async function openStockCard(product: Product) {
   try {
     const { data, error } = await supabase
       .from('stock_movements')
-      .select('id, product_id, type, qty, ref_id, note, created_at')
+      .select('id, product_id, type, qty, ref_id, note, unit_cost, total_cost, created_at')
       .eq('product_id', product.id)
       .order('created_at', { ascending: false })
       .limit(100)
@@ -230,6 +241,8 @@ async function openStockCard(product: Product) {
     movements.value = (data ?? []).map((row) => ({
       ...row,
       qty: Number(row.qty),
+      unit_cost: Number(row.unit_cost ?? 0),
+      total_cost: Number(row.total_cost ?? 0),
     }))
   } catch {
     movementsError.value = 'Gagal terhubung ke server. Periksa koneksi internet Anda.'
@@ -241,7 +254,17 @@ async function openStockCard(product: Product) {
 function formatMovementType(type: StockMovement['type']): string {
   if (type === 'purchase') return 'Barang Masuk'
   if (type === 'sale') return 'Penjualan'
+  if (type === 'void_sale') return 'Batal Jual'
+  if (type === 'init') return 'Inisialisasi'
   return 'Penyesuaian'
+}
+
+function formatRupiah(value: number): string {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(Number(value || 0))
 }
 
 function formatDateTime(iso: string): string {
@@ -544,6 +567,35 @@ onMounted(async () => {
           </p>
         </div>
 
+        <div v-if="stockDiff > 0">
+          <label for="stok-harga-modal" class="block text-sm font-medium text-slate-700">
+            Harga Modal / {{ adjustingProduct.unit }} (Rp) <span class="text-red-600">*</span>
+          </label>
+          <input
+            id="stok-harga-modal"
+            v-model.number="formUnitCost"
+            type="number"
+            min="0"
+            step="1"
+            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-right text-sm text-slate-900"
+          />
+        </div>
+
+        <div v-if="stockDiff < 0">
+          <label for="stok-jenis-penyesuaian" class="block text-sm font-medium text-slate-700">
+            Jenis Penyesuaian
+          </label>
+          <select
+            id="stok-jenis-penyesuaian"
+            v-model="formAdjustmentKind"
+            class="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+            @keydown.enter.prevent="noteInput?.focus()"
+          >
+            <option value="selisih">Selisih Persediaan (Opname)</option>
+            <option value="rusak_kedaluwarsa">Barang Rusak / Kedaluwarsa</option>
+          </select>
+        </div>
+
         <div>
           <label for="stok-alasan" class="block text-sm font-medium text-slate-700">
             Alasan Penyesuaian <span class="text-red-600">*</span>
@@ -630,17 +682,19 @@ onMounted(async () => {
                 <th class="px-3 py-2 text-left">Waktu</th>
                 <th class="px-3 py-2 text-left">Jenis</th>
                 <th class="px-3 py-2 text-right">Perubahan</th>
+                <th class="px-3 py-2 text-right">Biaya/Satuan</th>
+                <th class="px-3 py-2 text-right">Total Nilai</th>
                 <th class="px-3 py-2 text-left">Keterangan</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-200 bg-white">
               <tr v-if="loadingMovements">
-                <td colspan="4" class="px-3 py-6 text-center text-slate-500">
+                <td colspan="6" class="px-3 py-6 text-center text-slate-500">
                   Memuat riwayat stok...
                 </td>
               </tr>
               <tr v-else-if="movements.length === 0">
-                <td colspan="4" class="px-3 py-6 text-center text-slate-500">
+                <td colspan="6" class="px-3 py-6 text-center text-slate-500">
                   Belum ada riwayat pergerakan stok.
                 </td>
               </tr>
@@ -654,6 +708,15 @@ onMounted(async () => {
                   :class="m.qty > 0 ? 'text-emerald-700' : 'text-red-700'"
                 >
                   {{ m.qty > 0 ? `+${m.qty}` : m.qty }}
+                </td>
+                <td class="px-3 py-2 text-right tabular-nums text-slate-700">
+                  {{ formatRupiah(m.unit_cost ?? 0) }}
+                </td>
+                <td
+                  class="px-3 py-2 text-right font-semibold tabular-nums"
+                  :class="(m.total_cost ?? 0) >= 0 ? 'text-emerald-700' : 'text-red-700'"
+                >
+                  {{ formatRupiah(m.total_cost ?? 0) }}
                 </td>
                 <td class="px-3 py-2 text-slate-700">{{ m.note || '-' }}</td>
               </tr>

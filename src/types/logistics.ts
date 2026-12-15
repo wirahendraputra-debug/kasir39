@@ -47,6 +47,7 @@ export interface Purchase {
   ppn_amount?: number
   total: number
   note: string
+  kind?: 'barang' | 'saldo_awal'
   request_id: string
   created_at: string
   suppliers?: { name: string } | null
@@ -140,10 +141,12 @@ export interface PurchasePaymentHistoryItem {
 export interface StockMovement {
   id: string
   product_id: string
-  type: 'purchase' | 'sale' | 'adjustment'
+  type: 'purchase' | 'sale' | 'adjustment' | 'init' | 'void_sale'
   qty: number
   ref_id: string | null
   note: string
+  unit_cost?: number
+  total_cost?: number
   created_at: string
 }
 

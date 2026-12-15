@@ -12,6 +12,18 @@ import PurchasesView from '@/views/PurchasesView.vue'
 import PayablesView from '@/views/PayablesView.vue'
 import PaySupplierView from '@/views/PaySupplierView.vue'
 import SupplierPaymentsHistoryView from '@/views/SupplierPaymentsHistoryView.vue'
+import CoaView from '@/views/CoaView.vue'
+import AccountingSettingsView from '@/views/AccountingSettingsView.vue'
+import JournalsView from '@/views/JournalsView.vue'
+import ManualJournalView from '@/views/ManualJournalView.vue'
+import LedgerView from '@/views/LedgerView.vue'
+import CashBankView from '@/views/CashBankView.vue'
+import OpeningBalanceView from '@/views/OpeningBalanceView.vue'
+import RepostJournalsView from '@/views/RepostJournalsView.vue'
+import AccountingAuditView from '@/views/AccountingAuditView.vue'
+import FinancialReportsView from '@/views/FinancialReportsView.vue'
+import ClosingView from '@/views/ClosingView.vue'
+import InventoryValuationView from '@/views/InventoryValuationView.vue'
 import StockView from '@/views/StockView.vue'
 import SalesHistoryView from '@/views/SalesHistoryView.vue'
 import ReportsView from '@/views/ReportsView.vue'
@@ -97,6 +109,78 @@ const router = createRouter({
       name: 'riwayat-pembayaran',
       component: SupplierPaymentsHistoryView,
       meta: { title: 'Riwayat Pembayaran' },
+    },
+    {
+      path: '/coa',
+      name: 'coa',
+      component: CoaView,
+      meta: { title: 'Daftar Akun (COA)' },
+    },
+    {
+      path: '/pengaturan-akuntansi',
+      name: 'pengaturan-akuntansi',
+      component: AccountingSettingsView,
+      meta: { title: 'Pengaturan Akuntansi' },
+    },
+    {
+      path: '/jurnal-umum',
+      name: 'jurnal-umum',
+      component: JournalsView,
+      meta: { title: 'Jurnal Umum' },
+    },
+    {
+      path: '/jurnal-manual',
+      name: 'jurnal-manual',
+      component: ManualJournalView,
+      meta: { title: 'Jurnal Manual' },
+    },
+    {
+      path: '/buku-besar',
+      name: 'buku-besar',
+      component: LedgerView,
+      meta: { title: 'Buku Besar' },
+    },
+    {
+      path: '/kas-bank',
+      name: 'kas-bank',
+      component: CashBankView,
+      meta: { title: 'Kas & Bank' },
+    },
+    {
+      path: '/saldo-awal',
+      name: 'saldo-awal',
+      component: OpeningBalanceView,
+      meta: { title: 'Saldo Awal' },
+    },
+    {
+      path: '/posting-ulang',
+      name: 'posting-ulang',
+      component: RepostJournalsView,
+      meta: { title: 'Posting Ulang Jurnal' },
+    },
+    {
+      path: '/pemeriksaan-akuntansi',
+      name: 'pemeriksaan-akuntansi',
+      component: AccountingAuditView,
+      meta: { title: 'Pemeriksaan Akuntansi' },
+    },
+    {
+      path: '/laporan-keuangan',
+      name: 'laporan-keuangan',
+      component: FinancialReportsView,
+      meta: { title: 'Laporan Keuangan' },
+    },
+    {
+      path: '/tutup-buku',
+      name: 'tutup-buku',
+      component: ClosingView,
+      meta: { title: 'Tutup Buku' },
+    },
+    {
+      path: '/nilai-persediaan',
+      name: 'nilai-persediaan',
+      component: InventoryValuationView,
+      meta: { title: 'Nilai Persediaan' },
     },
     {
       path: '/stok',

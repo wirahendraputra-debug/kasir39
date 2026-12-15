@@ -46,6 +46,13 @@ function handleButtonsKeyDown(event: KeyboardEvent) {
   }
 }
 
+function paymentMethodLabel(code?: string, name?: string): string {
+  if (name) return name
+  if (code === 'qris') return 'QRIS'
+  if (code === 'transfer') return 'Transfer Bank'
+  return 'Tunai'
+}
+
 function handlePrint() {
   window.print()
   isOpen.value = false
@@ -113,6 +120,14 @@ function handlePrint() {
           <div class="flex justify-between">
             <span>KEMBALI</span>
             <span>{{ formatNumber(receipt.change) }}</span>
+          </div>
+          <div class="flex justify-between">
+            <span>METODE</span>
+            <span>{{ paymentMethodLabel(receipt.paymentMethodCode, receipt.paymentMethodName) }}</span>
+          </div>
+          <div v-if="receipt.paymentReference" class="flex justify-between">
+            <span>REF</span>
+            <span>{{ receipt.paymentReference }}</span>
           </div>
         </div>
 
@@ -195,6 +210,14 @@ function handlePrint() {
           <div style="display: flex; justify-content: space-between">
             <span>KEMBALI</span>
             <span>{{ formatNumber(receipt.change) }}</span>
+          </div>
+          <div style="display: flex; justify-content: space-between">
+            <span>METODE</span>
+            <span>{{ paymentMethodLabel(receipt.paymentMethodCode, receipt.paymentMethodName) }}</span>
+          </div>
+          <div v-if="receipt.paymentReference" style="display: flex; justify-content: space-between">
+            <span>REF</span>
+            <span>{{ receipt.paymentReference }}</span>
           </div>
         </div>
 

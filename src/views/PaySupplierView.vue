@@ -51,12 +51,15 @@ const notaAmountRefs = ref<HTMLInputElement[]>([])
 const notaRowRefs = ref<HTMLTableRowElement[]>([])
 
 // Step 3: Detail pembayaran
+const cashAccounts = ref<{ id: string; name: string; kind: string; code: string }[]>([])
+const cashAccountId = ref('')
 const paymentMethod = ref<PaymentMethod>('tunai')
 const paidAt = ref(getMakassarToday())
 const reference = ref('')
 const note = ref('')
 const clientRequestId = ref(crypto.randomUUID())
 const saving = ref(false)
+const cashAccountSelectRef = ref<HTMLSelectElement | null>(null)
 const methodSelectRef = ref<HTMLSelectElement | null>(null)
 const paidAtInputRef = ref<HTMLInputElement | null>(null)
 const referenceInputRef = ref<HTMLInputElement | null>(null)
@@ -338,6 +341,7 @@ async function submitPayment() {
       p_reference: reference.value.trim(),
       p_note: note.value.trim(),
       p_allocations: allocationsPayload,
+      p_cash_account_id: cashAccountId.value || null,
     })
 
     if (error) {
@@ -502,8 +506,34 @@ useKeyboardShortcuts(
   ]
 )
 
+async function fetchCashAccounts() {
+  const { data } = await supabase
+    .from('cash_accounts')
+    .select('id, name, kind, accounts(code)')
+    .eq('is_active', true)
+    .order('name', { ascending: true })
+
+  const mapped = (data ?? []).map((row) => {
+    const acc = Array.isArray(row.accounts) ? row.accounts[0] : row.accounts
+    return {
+      id: String(row.id),
+      name: String(row.name),
+      kind: String(row.kind),
+      code: String(acc?.code ?? ''),
+    }
+  })
+  cashAccounts.value = mapped
+  const defaultCash =
+    mapped.find((c) => c.code === '1111') ??
+    mapped.find((c) => c.kind === 'kas') ??
+    mapped[0]
+  if (defaultCash && !cashAccountId.value) {
+    cashAccountId.value = defaultCash.id
+  }
+}
+
 onMounted(async () => {
-  await fetchSuppliers()
+  await Promise.all([fetchSuppliers(), fetchCashAccounts()])
   const qSupplierId = typeof route.query.supplier_id === 'string' ? route.query.supplier_id : ''
   const qPurchaseId = typeof route.query.purchase_id === 'string' ? route.query.purchase_id : ''
   if (qSupplierId === 'none') {
@@ -830,7 +860,24 @@ onMounted(async () => {
         </button>
       </div>
 
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-4">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-5">
+        <div>
+          <label for="bayar-kas-akun" class="block text-xs font-medium text-slate-700">
+            Dibayar Dari <span class="text-red-600">*</span>
+          </label>
+          <select
+            id="bayar-kas-akun"
+            ref="cashAccountSelectRef"
+            v-model="cashAccountId"
+            class="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+            @keydown.enter.prevent="methodSelectRef?.focus()"
+          >
+            <option v-for="ca in cashAccounts" :key="ca.id" :value="ca.id">
+              {{ ca.code ? `${ca.code} - ` : '' }}{{ ca.name }}
+            </option>
+          </select>
+        </div>
+
         <div>
           <label for="bayar-metode" class="block text-xs font-medium text-slate-700">
             Metode Pembayaran

@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type { Category } from '@/types/category'
 import type { Product } from '@/types/product'
+import type { PaymentMethod } from '@/types/sale'
 import type { PendingSaleRecord } from '@/types/sync'
 
 export interface OfflineCategory extends Category {
@@ -19,6 +20,7 @@ export interface OfflineMeta {
 class KasirOfflineDatabase extends Dexie {
   products!: EntityTable<OfflineProduct, 'id'>
   categories!: EntityTable<OfflineCategory, 'id'>
+  payment_methods!: EntityTable<PaymentMethod, 'id'>
   pending_sales!: EntityTable<PendingSaleRecord, 'client_request_id'>
   meta!: EntityTable<OfflineMeta, 'key'>
 
@@ -30,6 +32,27 @@ class KasirOfflineDatabase extends Dexie {
       pending_sales: 'client_request_id, status, occurred_at',
       meta: 'key',
     })
+    this.version(2)
+      .stores({
+        products: 'id, code, name, category_id, is_active, updated_at',
+        categories: 'id, name, is_active, updated_at',
+        payment_methods: 'id, code, sort_order, is_active',
+        pending_sales: 'client_request_id, status, occurred_at',
+        meta: 'key',
+      })
+      .upgrade((tx) =>
+        tx
+          .table('pending_sales')
+          .toCollection()
+          .modify((row: PendingSaleRecord) => {
+            if (!row.payment_method_code) {
+              row.payment_method_code = 'tunai'
+            }
+            if (row.payment_reference === undefined) {
+              row.payment_reference = ''
+            }
+          })
+      )
   }
 }
 

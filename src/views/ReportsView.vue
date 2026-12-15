@@ -18,8 +18,16 @@ interface ReportSale {
   id: string
   number: string
   total: number
+  payment_method_code: string
   created_at: string
   sale_items: ReportSaleItem[]
+}
+
+interface PaymentMethodSummaryRow {
+  code: string
+  label: string
+  count: number
+  total: number
 }
 
 interface TopProductRow {
@@ -157,7 +165,7 @@ async function fetchReport() {
       supabase
         .from('sales')
         .select(
-          'id, number, total, created_at, sale_items(product_id, qty, price, buy_price, products(code, name, unit))'
+          'id, number, total, payment_method_code, created_at, sale_items(product_id, qty, price, buy_price, products(code, name, unit))'
         )
         .eq('status', 'completed')
         .gte('created_at', startIso)
@@ -172,6 +180,7 @@ async function fetchReport() {
         id: String(r.id),
         number: String(r.number),
         total: Number(r.total),
+        payment_method_code: r.payment_method_code ? String(r.payment_method_code) : 'tunai',
         created_at: String(r.created_at),
         sale_items: rawItems.map((it: Record<string, unknown>) => ({
           product_id: String(it.product_id),
@@ -250,6 +259,31 @@ const topProducts = computed<TopProductRow[]>(() => {
   }
 
   return Array.from(map.values()).sort((a, b) => b.qty - a.qty)
+})
+
+const paymentMethodSummary = computed<PaymentMethodSummaryRow[]>(() => {
+  const labels: Record<string, string> = {
+    tunai: 'Tunai',
+    qris: 'QRIS',
+    transfer: 'Transfer Bank',
+  }
+  const map = new Map<string, PaymentMethodSummaryRow>()
+  for (const sale of sales.value) {
+    const code = sale.payment_method_code || 'tunai'
+    const existing = map.get(code)
+    if (existing) {
+      existing.count += 1
+      existing.total += sale.total
+    } else {
+      map.set(code, {
+        code,
+        label: labels[code] ?? code.toUpperCase(),
+        count: 1,
+        total: sale.total,
+      })
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => b.total - a.total)
 })
 
 const dailyBreakdown = computed<DailySummaryRow[]>(() => {
@@ -468,6 +502,35 @@ onMounted(() => {
         <div class="text-xs font-medium text-emerald-800">Laba Kotor</div>
         <div class="mt-1 text-2xl font-bold text-emerald-700">
           {{ formatCurrency(grossProfit) }}
+        </div>
+      </div>
+    </div>
+
+    <!-- Ringkasan Per Metode Pembayaran -->
+    <div class="space-y-2">
+      <h3 class="text-base font-bold text-slate-900">Ringkasan Per Metode Pembayaran</h3>
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div
+          v-if="paymentMethodSummary.length === 0"
+          class="col-span-full rounded-lg border border-slate-200 bg-white p-4 text-center text-xs text-slate-500 shadow-sm"
+        >
+          Belum ada transaksi pada periode ini.
+        </div>
+        <div
+          v-for="pm in paymentMethodSummary"
+          v-else
+          :key="pm.code"
+          class="rounded-lg border border-slate-200 bg-white p-4 shadow-sm"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase text-slate-600">{{ pm.label }}</span>
+            <span class="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800">
+              {{ pm.count }} trx
+            </span>
+          </div>
+          <div class="mt-1 text-lg font-extrabold text-slate-900">
+            {{ formatCurrency(pm.total) }}
+          </div>
         </div>
       </div>
     </div>

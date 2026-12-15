@@ -9,6 +9,7 @@ import {
   type OfflineProduct,
 } from '@/lib/offlineDb'
 import { supabase } from '@/lib/supabase'
+import type { PaymentMethod, PaymentMethodKind } from '@/types/sale'
 import { fetchAllPages } from '@/utils/supabasePagination'
 
 const MASTER_PULL_INTERVAL_MS = 5 * 60 * 1000
@@ -174,6 +175,34 @@ export const useMasterSyncStore = defineStore('masterSync', () => {
     }
   }
 
+  async function pullPaymentMethods(): Promise<void> {
+    try {
+      await supabase.rpc('ensure_default_payment_methods')
+      const { data, error } = await supabase
+        .from('payment_methods')
+        .select('id, code, name, kind, is_active, sort_order, account_id, created_at, updated_at')
+        .order('sort_order', { ascending: true })
+
+      if (error || !data) return
+      const mapped: PaymentMethod[] = data.map((row) => ({
+        id: String(row.id),
+        code: String(row.code),
+        name: String(row.name),
+        kind: (row.kind as PaymentMethodKind) || 'tunai',
+        is_active: Boolean(row.is_active),
+        sort_order: Number(row.sort_order ?? 0),
+        account_id: row.account_id ? String(row.account_id) : null,
+        created_at: String(row.created_at),
+        updated_at: row.updated_at ? String(row.updated_at) : String(row.created_at),
+      }))
+      if (mapped.length > 0) {
+        await offlineDb.payment_methods.bulkPut(mapped)
+      }
+    } catch {
+      // Abaikan jika tabel belum dimigrasi
+    }
+  }
+
   async function executePull(): Promise<void> {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return
     pulling.value = true
@@ -181,6 +210,7 @@ export const useMasterSyncStore = defineStore('masterSync', () => {
     try {
       await pullCategories()
       await pullProducts()
+      await pullPaymentMethods()
       lastPulledAt.value = new Date().toISOString()
     } catch (err) {
       lastError.value =
