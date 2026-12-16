@@ -139,9 +139,14 @@ export const useSyncStore = defineStore('sync', () => {
     try {
       const payloadItems = item.items.map((it) => ({
         product_id: it.product_id,
+        item_name: it.item_name ?? it.product_name ?? '',
         qty: Number(it.qty),
         price: Number(it.price),
         buy_price: Number(it.buy_price),
+        discount_amount: Number(it.discount_amount ?? 0),
+        note: it.note ?? '',
+        is_manual: Boolean(it.is_manual),
+        is_service: Boolean(it.is_service),
       }))
 
       const { data, error } = await supabase.rpc('sync_sale', {

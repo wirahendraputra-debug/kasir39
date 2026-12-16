@@ -110,7 +110,7 @@ watch(
         :class="
           isMobile
             ? 'mobile-shell safe-area-bottom max-h-[90dvh] overflow-y-auto rounded-t-2xl'
-            : ['rounded-lg', maxWidth]
+            : ['max-h-[90vh] overflow-y-auto rounded-lg', maxWidth]
         "
         @keydown="handleKeyDown"
       >

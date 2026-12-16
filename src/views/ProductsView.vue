@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import BaseModal from '@/components/BaseModal.vue'
 import DataTable, { type TableColumn } from '@/components/DataTable.vue'
 import ImportProductsModal from '@/components/ImportProductsModal.vue'
@@ -9,10 +10,34 @@ import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { useToast } from '@/composables/useToast'
 import { supabase } from '@/lib/supabase'
 import type { Category } from '@/types/category'
-import type { Product } from '@/types/product'
+import type { Product, ProductType } from '@/types/product'
 import type { ProductUnit, Unit } from '@/types/unit'
+import { resizeImageToDataUrl } from '@/utils/imageResize'
 
 const PAGE_SIZE = 15
+const route = useRoute()
+
+const pageProductType = computed<ProductType>(() => {
+  const t = route.meta?.productType
+  if (t === 'service' || t === 'normal') return t
+  return 'retail'
+})
+
+const pageTitle = computed(() => {
+  if (pageProductType.value === 'service') return 'Produk Service (Jasa)'
+  if (pageProductType.value === 'normal') return 'Produk Normal (Tanpa Stok)'
+  return 'Produk Retail (Stok)'
+})
+
+const pageSubtitle = computed(() => {
+  if (pageProductType.value === 'service') {
+    return 'Kelola daftar layanan/jasa. Penjualan jasa tidak mengurangi stok.'
+  }
+  if (pageProductType.value === 'normal') {
+    return 'Kelola produk/menu tanpa pelacakan stok (cocok untuk coffee shop, kue, makanan).'
+  }
+  return 'Kelola master barang retail. Stok berubah otomatis lewat barang masuk, penjualan, dan penyesuaian stok.'
+})
 
 const columns: TableColumn[] = [
   { key: 'code', label: 'Kode / Barcode', width: 'w-36' },
@@ -58,6 +83,9 @@ const formUnit = ref('pcs')
 const formBuyPrice = ref(0)
 const formSellPrice = ref(0)
 const formMinStock = ref(0)
+const formProductType = ref<ProductType>('retail')
+const formIsFavorite = ref(false)
+const formImageUrl = ref('')
 const formConversions = ref<ProductUnit[]>([])
 const formError = ref('')
 const saving = ref(false)
@@ -135,9 +163,10 @@ async function fetchProducts() {
     let query = supabase
       .from('products')
       .select(
-        'id, code, name, category_id, unit, buy_price, sell_price, stock, min_stock, is_active, created_at, categories(name), product_units(id, product_id, unit_id, conversion_qty, sell_price, units(name))',
+        'id, code, name, category_id, unit, buy_price, sell_price, stock, min_stock, product_type, is_service, is_favorite, image_url, is_active, created_at, categories(name), product_units(id, product_id, unit_id, conversion_qty, sell_price, units(name))',
         { count: 'exact' }
       )
+      .eq('product_type', pageProductType.value)
       .order('name', { ascending: true })
       .range(from, to)
 
@@ -234,6 +263,9 @@ function openCreateModal() {
   formBuyPrice.value = 0
   formSellPrice.value = 0
   formMinStock.value = 0
+  formProductType.value = pageProductType.value
+  formIsFavorite.value = false
+  formImageUrl.value = ''
   formConversions.value = []
   formError.value = ''
   formModalOpen.value = true
@@ -248,6 +280,14 @@ function openEditModal(product: Product) {
   formBuyPrice.value = product.buy_price
   formSellPrice.value = product.sell_price
   formMinStock.value = product.min_stock
+  formProductType.value =
+    product.product_type === 'service' || product.product_type === 'normal'
+      ? product.product_type
+      : product.is_service
+        ? 'service'
+        : 'retail'
+  formIsFavorite.value = Boolean(product.is_favorite)
+  formImageUrl.value = product.image_url ?? ''
   formConversions.value = (product.product_units ?? []).map((pu) => ({
     unit_id: pu.unit_id,
     conversion_qty: pu.conversion_qty,
@@ -255,6 +295,30 @@ function openEditModal(product: Product) {
   }))
   formError.value = ''
   formModalOpen.value = true
+}
+
+function removeProductImage() {
+  formImageUrl.value = ''
+}
+
+async function handleProductImageChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+
+  if (!file.type.startsWith('image/')) {
+    formError.value = 'File foto harus berupa gambar (PNG/JPG/WebP).'
+    return
+  }
+
+  try {
+    formError.value = ''
+    formImageUrl.value = await resizeImageToDataUrl(file, 160, 'image/jpeg', 0.82)
+  } catch (err) {
+    formError.value = err instanceof Error ? err.message : 'Gagal memproses foto produk.'
+  } finally {
+    input.value = ''
+  }
 }
 
 function addConversionRow() {
@@ -292,17 +356,20 @@ function openConfirmModal(product: Product) {
 async function saveProduct() {
   if (saving.value) return
 
-  const trimmedCode = formCode.value.trim()
+  const rawCode = formCode.value.trim()
   const trimmedName = formName.value.trim()
   const trimmedUnit = formUnit.value.trim()
   const buyPrice = Number(formBuyPrice.value)
   const sellPrice = Number(formSellPrice.value)
   const minStock = Number(formMinStock.value)
 
-  if (!trimmedCode) {
-    formError.value = 'Kode / barcode wajib diisi.'
+  if (formProductType.value === 'retail' && !rawCode) {
+    formError.value = 'Kode / barcode wajib diisi untuk produk retail.'
     return
   }
+  const codePrefix = formProductType.value === 'service' ? 'SVC' : 'NRM'
+  const trimmedCode =
+    rawCode || `${codePrefix}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`
   if (!trimmedName) {
     formError.value = 'Nama produk wajib diisi.'
     return
@@ -361,6 +428,10 @@ async function saveProduct() {
     buy_price: buyPrice,
     sell_price: sellPrice,
     min_stock: minStock,
+    product_type: formProductType.value,
+    is_service: formProductType.value === 'service',
+    is_favorite: formIsFavorite.value,
+    image_url: formImageUrl.value.trim() || null,
   }
 
   try {
@@ -567,6 +638,14 @@ function handleImported() {
   fetchProducts()
 }
 
+watch(
+  () => route.path,
+  () => {
+    currentPage.value = 1
+    fetchProducts()
+  }
+)
+
 onMounted(async () => {
   searchInput.value?.focus()
   await Promise.all([fetchCategories(), fetchUnits(), fetchProducts()])
@@ -582,10 +661,9 @@ onUnmounted(() => {
   <section v-else class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 class="text-xl font-bold text-slate-900">Produk</h2>
+        <h2 class="text-xl font-bold text-slate-900">{{ pageTitle }}</h2>
         <p class="text-xs text-slate-600">
-          Kelola master produk warung. Stok berubah otomatis lewat barang masuk, penjualan, dan
-          penyesuaian stok.
+          {{ pageSubtitle }}
         </p>
       </div>
 
@@ -776,13 +854,20 @@ onUnmounted(() => {
           <div>
             <label for="produk-kode" class="block text-sm font-medium text-slate-700">
               Kode / Barcode
+              <span v-if="formProductType !== 'retail'" class="text-xs font-normal text-slate-500">
+                (Opsional)
+              </span>
             </label>
             <input
               id="produk-kode"
               v-model="formCode"
               data-autofocus
               type="text"
-              placeholder="Scan atau ketik kode"
+              :placeholder="
+                formProductType === 'retail'
+                  ? 'Scan atau ketik kode'
+                  : 'Opsional (otomatis jika kosong)'
+              "
               class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
               @keydown.enter.prevent="nameInput?.focus()"
             />
@@ -887,6 +972,52 @@ onUnmounted(() => {
               class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
               @keydown.enter.prevent="saveProduct"
             />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+          <label class="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-800 sm:col-span-2">
+            <input
+              v-model="formIsFavorite"
+              type="checkbox"
+              class="h-4 w-4 rounded border-slate-300 text-teal-600"
+            />
+            <span>Tandai sebagai Favorit (Kasir Cepat)</span>
+          </label>
+          <div class="sm:col-span-2">
+            <span class="block text-xs font-medium text-slate-700">
+              Foto Produk (Opsional)
+            </span>
+            <div class="mt-1.5 flex items-center gap-3">
+              <div
+                class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white"
+              >
+                <img
+                  v-if="formImageUrl"
+                  :src="formImageUrl"
+                  alt="Foto produk"
+                  class="h-full w-full object-cover"
+                />
+                <span v-else class="text-[10px] text-slate-400">Inisial</span>
+              </div>
+              <div class="flex flex-1 flex-wrap items-center gap-2">
+                <input
+                  id="produk-image-file"
+                  type="file"
+                  accept="image/*"
+                  class="block max-w-full text-xs text-slate-700 file:mr-2 file:rounded-md file:border file:border-slate-300 file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-100"
+                  @change="handleProductImageChange"
+                />
+                <button
+                  v-if="formImageUrl"
+                  type="button"
+                  class="rounded border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100"
+                  @click="removeProductImage"
+                >
+                  Hapus Foto
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 

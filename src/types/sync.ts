@@ -1,12 +1,17 @@
 export type PendingSaleStatus = 'pending' | 'syncing' | 'synced' | 'failed'
 
 export interface PendingSaleItem {
-  product_id: string
+  product_id: string | null
   product_name?: string
+  item_name?: string
   unit_label?: string
   qty: number
   price: number
   buy_price: number
+  discount_amount?: number
+  note?: string
+  is_manual?: boolean
+  is_service?: boolean
 }
 
 export interface PendingSaleRecord {

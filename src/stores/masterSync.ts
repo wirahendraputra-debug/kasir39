@@ -38,6 +38,15 @@ function mapProductRow(row: Record<string, unknown>): OfflineProduct {
     sell_price: Number(row.sell_price),
     stock: Number(row.stock),
     min_stock: Number(row.min_stock),
+    product_type:
+      row.product_type === 'service' || row.product_type === 'normal'
+        ? row.product_type
+        : row.is_service
+          ? 'service'
+          : 'retail',
+    is_service: Boolean(row.is_service),
+    is_favorite: Boolean(row.is_favorite),
+    image_url: row.image_url ? String(row.image_url) : null,
     is_active: Boolean(row.is_active),
     created_at: String(row.created_at),
     updated_at: row.updated_at ? String(row.updated_at) : String(row.created_at),
@@ -128,7 +137,7 @@ export const useMasterSyncStore = defineStore('masterSync', () => {
         let query = supabase
           .from('products')
           .select(
-            'id, code, name, category_id, unit, buy_price, sell_price, stock, min_stock, is_active, created_at, updated_at, product_units(id, unit_id, conversion_qty, sell_price, units(name))'
+            'id, code, name, category_id, unit, buy_price, sell_price, stock, min_stock, product_type, is_service, is_favorite, image_url, is_active, created_at, updated_at, product_units(id, unit_id, conversion_qty, sell_price, units(name))'
           )
           .order('updated_at', { ascending: true })
           .range(from, to)
@@ -144,7 +153,7 @@ export const useMasterSyncStore = defineStore('masterSync', () => {
         supabase
           .from('products')
           .select(
-            'id, code, name, category_id, unit, buy_price, sell_price, stock, min_stock, is_active, created_at, product_units(id, unit_id, conversion_qty, sell_price, units(name))'
+            'id, code, name, category_id, unit, buy_price, sell_price, stock, min_stock, product_type, is_service, is_favorite, image_url, is_active, created_at, product_units(id, unit_id, conversion_qty, sell_price, units(name))'
           )
           .order('created_at', { ascending: true })
           .range(from, to)

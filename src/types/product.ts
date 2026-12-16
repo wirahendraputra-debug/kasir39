@@ -4,6 +4,8 @@ export interface ProductCategoryRef {
   name: string
 }
 
+export type ProductType = 'retail' | 'service' | 'normal'
+
 export interface Product {
   id: string
   code: string
@@ -16,6 +18,10 @@ export interface Product {
   min_stock: number
   inventory_value?: number
   avg_cost?: number
+  product_type?: ProductType
+  is_service?: boolean
+  is_favorite?: boolean
+  image_url?: string | null
   is_active: boolean
   created_at: string
   categories?: ProductCategoryRef | null

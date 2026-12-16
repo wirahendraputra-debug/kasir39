@@ -89,8 +89,12 @@ export const useAuthStore = defineStore('auth', () => {
 
   function hasAccess(path: string): boolean {
     if (!activeRole.value) return false
-    if (path === '/menu' || path === '/beranda' || path === '/versi' || path === '/antrean-sync') return true
+    if (path === '/menu' || path === '/beranda' || path === '/versi' || path === '/antrean-sync' || path === '/pengaturan-printer') return true
     if (activeRole.value.role_type === 'admin') return true
+    if (path === '/kasir-cepat') return activeRole.value.allowed_menus.includes('/')
+    if (path === '/produk-service' || path === '/produk-normal') {
+      return activeRole.value.allowed_menus.includes('/produk')
+    }
     return activeRole.value.allowed_menus.includes(path)
   }
 

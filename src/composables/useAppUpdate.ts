@@ -8,7 +8,7 @@ let updateSWFn: ((reloadPage?: boolean) => Promise<void>) | null = null
 let swRegistration: ServiceWorkerRegistration | undefined
 
 export function useAppUpdate() {
-  if (!initialized && typeof window !== 'undefined') {
+  if (!__IS_TAURI__ && !initialized && typeof window !== 'undefined') {
     initialized = true
     try {
       updateSWFn = registerSW({
@@ -26,6 +26,7 @@ export function useAppUpdate() {
   }
 
   async function checkForUpdate(): Promise<boolean> {
+    if (__IS_TAURI__) return false
     if (checking.value) return needRefresh.value
     checking.value = true
     try {

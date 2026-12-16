@@ -7,10 +7,14 @@ import type { ReceiptData } from '@/types/sale'
 const props = defineProps<{
   modelValue: boolean
   receipt: ReceiptData | null
+  silentPrint?: boolean
+  printing?: boolean
+  printFailed?: boolean
 }>()
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
+  reprint: []
 }>()
 
 const outletStore = useOutletStore()
@@ -54,13 +58,22 @@ function paymentMethodLabel(code?: string, name?: string): string {
 }
 
 function handlePrint() {
+  if (props.silentPrint) {
+    if (props.printing) return
+    emit('reprint')
+    return
+  }
   window.print()
   isOpen.value = false
 }
 </script>
 
 <template>
-  <BaseModal v-model="isOpen" title="Cetak Struk 58mm?" max-width="max-w-xs">
+  <BaseModal
+    v-model="isOpen"
+    :title="printFailed ? 'Cetak Struk Gagal' : 'Cetak Struk 58mm?'"
+    max-width="max-w-xs"
+  >
     <div v-if="receipt" class="space-y-3">
       <div class="rounded-md bg-emerald-50 px-3 py-2 text-center text-xs text-emerald-900">
         <div>Kembalian:</div>
@@ -148,10 +161,17 @@ function handlePrint() {
           ref="printBtn"
           type="button"
           data-autofocus
-          class="rounded-md bg-teal-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-teal-700"
+          :disabled="printing"
+          class="rounded-md bg-teal-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-60"
           @click="handlePrint"
         >
-          Ya, Cetak (Enter)
+          {{
+            printing
+              ? 'Mencetak...'
+              : printFailed
+                ? 'Cetak Ulang (Enter)'
+                : 'Ya, Cetak (Enter)'
+          }}
         </button>
       </div>
     </div>

@@ -8,10 +8,26 @@ import { useToast } from '@/composables/useToast'
 import { offlineDb } from '@/lib/offlineDb'
 import { supabase } from '@/lib/supabase'
 import type { PaymentMethod, PaymentMethodKind } from '@/types/sale'
+import {
+  loadDefaultCashierMode,
+  saveDefaultCashierMode,
+  type DefaultCashierMode,
+} from '@/utils/cashierPreferences'
 
 const router = useRouter()
 const { displayMode, setDisplayMode } = useDevice()
 const { showToast } = useToast()
+
+const defaultCashierMode = ref<DefaultCashierMode>(loadDefaultCashierMode())
+
+function changeDefaultCashierMode(mode: DefaultCashierMode) {
+  defaultCashierMode.value = mode
+  saveDefaultCashierMode(mode)
+  showToast(
+    `Tampilan kasir default diatur ke ${mode === 'quick' ? 'Kasir Cepat' : 'Retail'}.`,
+    'success'
+  )
+}
 
 const ppnDefaultRate = ref<number>(11)
 const ppnAsCost = ref<boolean>(true)
@@ -303,6 +319,33 @@ onMounted(async () => {
               : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
           "
           @click="setDisplayMode(opt.value as DisplayModePreference)"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
+    </div>
+
+    <div class="space-y-2 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+      <div class="text-sm font-semibold text-slate-900">Tampilan Kasir Default</div>
+      <p class="text-xs text-slate-600">
+        Pilih tampilan kasir utama di perangkat ini: <strong>Retail</strong> (scan barcode) atau
+        <strong>Kasir Cepat</strong> (tombol produk sentuh/mouse tanpa scanner).
+      </p>
+      <div class="flex flex-wrap gap-2 pt-1">
+        <button
+          v-for="opt in [
+            { value: 'retail', label: 'Kasir Retail' },
+            { value: 'quick', label: 'Kasir Cepat' },
+          ]"
+          :key="opt.value"
+          type="button"
+          class="rounded-md border px-3 py-1.5 text-xs font-semibold"
+          :class="
+            defaultCashierMode === opt.value
+              ? 'border-teal-700 bg-teal-700 text-white'
+              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+          "
+          @click="changeDefaultCashierMode(opt.value as DefaultCashierMode)"
         >
           {{ opt.label }}
         </button>

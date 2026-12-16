@@ -19,6 +19,8 @@ import { useMasterSyncStore } from '@/stores/masterSync'
 import { useOutletStore } from '@/stores/outlet'
 import { useSyncStore } from '@/stores/sync'
 import { parseOnlyQtyCommand, parseQtyAndKeyword } from '@/utils/qtyPrefix'
+import type { ReceiptPayload } from '@/utils/receiptFormatter'
+import { isTauriRuntime, printReceiptSilent } from '@/utils/tauriPrinter'
 import type { Product } from '@/types/product'
 import type {
   CashierSession,
@@ -141,6 +143,9 @@ const pageError = ref('')
 const lastSaleSuccess = ref<SaleSuccessInfo | null>(null)
 const lastSaleReceipt = ref<ReceiptData | null>(null)
 const receiptModalOpen = ref(false)
+const printingReceipt = ref(false)
+const lastPrintFailed = ref(false)
+const tauriDesktop = isTauriRuntime()
 const authStore = useAuthStore()
 const outletStore = useOutletStore()
 const masterSyncStore = useMasterSyncStore()
@@ -725,6 +730,61 @@ function openSaleDetailModal(sale: SaleRecord) {
   saleDetailModalOpen.value = true
 }
 
+function buildReceiptPayload(receipt: ReceiptData, isReprint = false): ReceiptPayload {
+  return {
+    storeName: outletStore.profile.name || 'Kasir Warung',
+    storeAddress: outletStore.profile.address || '',
+    storePhone: outletStore.profile.phone || '',
+    number: receipt.number,
+    createdAt: receipt.createdAt,
+    paymentMethodName: receipt.paymentMethodName || paymentMethodLabel(receipt.paymentMethodCode),
+    paymentReference: receipt.paymentReference || '',
+    items: receipt.items.map((item) => ({
+      name: item.name,
+      qty: item.qty,
+      unit: item.unit,
+      price: item.price,
+      subtotal: item.subtotal,
+    })),
+    total: receipt.total,
+    paid: receipt.paid,
+    change: receipt.change,
+    isReprint,
+  }
+}
+
+async function trySilentPrintReceipt(receipt: ReceiptData, isReprint = false): Promise<boolean> {
+  if (printingReceipt.value) return false
+  printingReceipt.value = true
+  try {
+    await printReceiptSilent(buildReceiptPayload(receipt, isReprint))
+    lastPrintFailed.value = false
+    if (isReprint) {
+      receiptModalOpen.value = false
+      showToast('Struk berhasil dicetak ulang.', 'success')
+    }
+    return true
+  } catch (err) {
+    lastPrintFailed.value = true
+    const msg =
+      err instanceof Error ? err.message : 'Gagal mencetak struk ke printer.'
+    showToast(
+      `Transaksi tersimpan, tetapi cetak gagal: ${msg}. Klik Cetak Ulang untuk mencoba lagi.`,
+      'error',
+      7000
+    )
+    receiptModalOpen.value = true
+    return false
+  } finally {
+    printingReceipt.value = false
+  }
+}
+
+async function handleReprintLastReceipt() {
+  if (!lastSaleReceipt.value) return
+  await trySilentPrintReceipt(lastSaleReceipt.value, true)
+}
+
 function reprintFromHistory(sale: SaleRecord) {
   lastSaleReceipt.value = {
     number: sale.number,
@@ -747,8 +807,12 @@ function reprintFromHistory(sale: SaleRecord) {
   }
   saleDetailModalOpen.value = false
   historyModalOpen.value = false
-  nextTick(() => {
-    receiptModalOpen.value = true
+  nextTick(async () => {
+    if (tauriDesktop && lastSaleReceipt.value) {
+      await trySilentPrintReceipt(lastSaleReceipt.value, true)
+    } else {
+      receiptModalOpen.value = true
+    }
   })
 }
 
@@ -1287,6 +1351,11 @@ function selectPaymentMethod(code: string) {
 }
 
 function handlePayModalKeyDown(event: KeyboardEvent) {
+  if (event.key === 'Enter' && paying.value) {
+    event.preventDefault()
+    return
+  }
+
   const methods = activePaymentMethods.value
   if (methods.length === 0) return
 
@@ -1355,6 +1424,7 @@ async function saveOfflinePendingSale(paid: number) {
 
   // Kurangi stok lokal di Dexie agar tampilan stok kasir tetap akurat saat offline
   for (const it of offlineItems) {
+    if (!it.product_id || it.is_service || it.is_manual) continue
     const localProd = await offlineDb.products.get(it.product_id)
     if (localProd) {
       await offlineDb.products.update(it.product_id, {
@@ -1402,11 +1472,15 @@ async function saveOfflinePendingSale(paid: number) {
   requestId.value = crypto.randomUUID()
   payModalOpen.value = false
   await nextTick()
-  receiptModalOpen.value = true
+  if (tauriDesktop && lastSaleReceipt.value) {
+    await trySilentPrintReceipt(lastSaleReceipt.value, false)
+  } else {
+    receiptModalOpen.value = true
+  }
 }
 
 async function submitPayment() {
-  if (paying.value) return
+  if (paying.value || !payModalOpen.value || cart.value.length === 0) return
   payError.value = ''
 
   const paid = isCashPayment.value ? Number(paidAmount.value) : totalBelanja.value
@@ -1514,7 +1588,11 @@ async function submitPayment() {
     payModalOpen.value = false
     await fetchSessionSalesTotal()
     await nextTick()
-    receiptModalOpen.value = true
+    if (tauriDesktop && lastSaleReceipt.value) {
+      await trySilentPrintReceipt(lastSaleReceipt.value, false)
+    } else {
+      receiptModalOpen.value = true
+    }
   } catch {
     // Koneksi terputus -> simpan ke pending_sales lokal
     await saveOfflinePendingSale(paid)
@@ -1662,24 +1740,19 @@ useKeyboardShortcuts(
   [
     {
       keys: 'F3',
-      label: 'Cari Nama',
+      label: 'Cari',
       action: () => {
         if (activeSession.value && !isAnyModalOpen.value) openNameSearchModal()
       },
     },
     {
-      keys: '↑ / ↓',
-      label: 'Pilih Baris',
-      action: () => moveCartSelection(1),
-    },
-    {
       keys: 'F4',
-      label: 'Ubah Qty',
+      label: 'Qty',
       action: () => focusQtySelected(),
     },
     {
       keys: 'Del',
-      label: 'Hapus Item',
+      label: 'Hapus',
       action: () => {
         if (!isAnyModalOpen.value && selectedCartItem.value) {
           requestDeleteCartItem(selectedCartIndex.value)
@@ -1687,36 +1760,15 @@ useKeyboardShortcuts(
       },
     },
     {
-      keys: 'Enter (kosong) / F9',
+      keys: 'F9',
       label: 'Bayar',
       action: () => {
         if (!isAnyModalOpen.value) openPayModal()
       },
     },
     {
-      keys: 'F6',
-      label: 'Ubah Tgl/Modal',
-      action: () => {
-        if (activeSession.value && !isAnyModalOpen.value) openEditSessionModal()
-      },
-    },
-    {
-      keys: 'F7',
-      label: 'Riwayat',
-      action: () => {
-        if (activeSession.value && !isAnyModalOpen.value) openHistoryModal()
-      },
-    },
-    {
-      keys: 'F8',
-      label: 'Tutup Kasir',
-      action: () => {
-        if (activeSession.value && !isAnyModalOpen.value) openCloseCashierModal()
-      },
-    },
-    {
       keys: 'Esc',
-      label: 'Batal / Tutup',
+      label: 'Batal',
       action: () => {
         if (!isAnyModalOpen.value) {
           scanQuery.value = ''
@@ -1919,11 +1971,9 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div
-        class="flex min-w-[230px] shrink-0 flex-col items-end justify-center rounded-xl border-2 border-emerald-300 bg-emerald-50 px-5 py-2 shadow-sm"
-      >
-        <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
-          Total Belanja
+      <div class="flex shrink-0 flex-col items-end justify-center px-1">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+          Total
         </span>
         <span class="mt-0.5 text-4xl font-extrabold leading-none tracking-tight text-emerald-700 sm:text-5xl">
           {{ formatCurrency(totalBelanja) }}
@@ -2062,6 +2112,15 @@ onUnmounted(() => {
               @click="openHistoryModal"
             >
               Riwayat (F7)
+            </button>
+            <button
+              v-if="tauriDesktop && lastSaleReceipt && lastPrintFailed"
+              type="button"
+              :disabled="printingReceipt"
+              class="rounded border border-amber-400 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+              @click="handleReprintLastReceipt"
+            >
+              {{ printingReceipt ? 'Mencetak...' : 'Cetak Ulang Struk' }}
             </button>
             <button
               type="button"
@@ -2329,7 +2388,14 @@ onUnmounted(() => {
       </div>
     </BaseModal>
 
-    <Receipt58mmModal v-model="receiptModalOpen" :receipt="lastSaleReceipt" />
+    <Receipt58mmModal
+      v-model="receiptModalOpen"
+      :receipt="lastSaleReceipt"
+      :silent-print="tauriDesktop"
+      :printing="printingReceipt"
+      :print-failed="lastPrintFailed"
+      @reprint="handleReprintLastReceipt"
+    />
 
     <BaseModal v-model="closeModalOpen" title="Tutup Kasir">
       <form v-if="activeSession" class="space-y-4" @submit.prevent="handleCloseCashier">

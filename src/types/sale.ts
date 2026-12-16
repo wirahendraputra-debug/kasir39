@@ -18,6 +18,8 @@ export interface ReceiptItem {
   unit: string
   price: number
   subtotal: number
+  discountAmount?: number
+  note?: string
 }
 
 export interface ReceiptData {
@@ -36,7 +38,7 @@ export interface ReceiptData {
 
 export interface SaleItemRecord {
   id: string
-  product_id: string
+  product_id: string | null
   qty: number
   price: number
   buy_price: number

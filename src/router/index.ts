@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '@/views/HomeView.vue'
 import CashierView from '@/views/CashierView.vue'
+import QuickCashierView from '@/views/QuickCashierView.vue'
 import MenuView from '@/views/MenuView.vue'
 import MobileHomeView from '@/views/MobileHomeView.vue'
 import LoginView from '@/views/LoginView.vue'
@@ -32,6 +33,7 @@ import RolesView from '@/views/RolesView.vue'
 import AppVersionView from '@/views/AppVersionView.vue'
 import OutletProfileView from '@/views/OutletProfileView.vue'
 import SettingsView from '@/views/SettingsView.vue'
+import PrinterSettingsView from '@/views/PrinterSettingsView.vue'
 import SyncQueueView from '@/views/SyncQueueView.vue'
 import PlaceholderView from '@/views/PlaceholderView.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -70,6 +72,12 @@ const router = createRouter({
       meta: { title: 'Kasir' },
     },
     {
+      path: '/kasir-cepat',
+      name: 'kasir-cepat',
+      component: QuickCashierView,
+      meta: { title: 'Kasir Cepat' },
+    },
+    {
       path: '/kategori',
       name: 'kategori',
       component: CategoriesView,
@@ -79,7 +87,19 @@ const router = createRouter({
       path: '/produk',
       name: 'produk',
       component: ProductsView,
-      meta: { title: 'Produk' },
+      meta: { title: 'Produk Retail (Stok)', productType: 'retail' },
+    },
+    {
+      path: '/produk-service',
+      name: 'produk-service',
+      component: ProductsView,
+      meta: { title: 'Produk Service (Jasa)', productType: 'service' },
+    },
+    {
+      path: '/produk-normal',
+      name: 'produk-normal',
+      component: ProductsView,
+      meta: { title: 'Produk Normal (Tanpa Stok)', productType: 'normal' },
     },
     {
       path: '/satuan',
@@ -230,6 +250,12 @@ const router = createRouter({
       name: 'pengaturan',
       component: SettingsView,
       meta: { title: 'Pengaturan PPN' },
+    },
+    {
+      path: '/pengaturan-printer',
+      name: 'pengaturan-printer',
+      component: PrinterSettingsView,
+      meta: { title: 'Pengaturan Printer' },
     },
     {
       path: '/antrean-sync',
