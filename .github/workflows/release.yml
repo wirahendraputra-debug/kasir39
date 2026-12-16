@@ -30,20 +30,22 @@ jobs:
 
       - name: Set automatic release version
         shell: pwsh
+        env:
+          RELEASE_VERSION: 0.2.${{ github.run_number }}
         run: |
-          $ver = "0.2.${{ github.run_number }}"
-          Write-Host "Building release version: $ver"
-          node -e "
-            const fs = require('fs');
-            for (const f of ['package.json', 'src-tauri/tauri.conf.json']) {
-              const j = JSON.parse(fs.readFileSync(f, 'utf8'));
-              j.version = '$ver';
-              fs.writeFileSync(f, JSON.stringify(j, null, 2) + '\n');
+          Write-Host "Building release version: $env:RELEASE_VERSION"
+          node -e '
+            const fs = require("fs");
+            const ver = process.env.RELEASE_VERSION;
+            for (const f of ["package.json", "src-tauri/tauri.conf.json"]) {
+              const j = JSON.parse(fs.readFileSync(f, "utf8"));
+              j.version = ver;
+              fs.writeFileSync(f, JSON.stringify(j, null, 2) + "\n");
             }
-            let cargo = fs.readFileSync('src-tauri/Cargo.toml', 'utf8');
-            cargo = cargo.replace(/^version\s*=\s*\"[^\"]+\"/m, 'version = \"$ver\"');
-            fs.writeFileSync('src-tauri/Cargo.toml', cargo);
-          "
+            let cargo = fs.readFileSync("src-tauri/Cargo.toml", "utf8");
+            cargo = cargo.replace(/^version\s*=\s*"[^"]+"/m, `version = "${ver}"`);
+            fs.writeFileSync("src-tauri/Cargo.toml", cargo);
+          '
 
       - name: Build and publish Tauri release
         uses: tauri-apps/tauri-action@v0
