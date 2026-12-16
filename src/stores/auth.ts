@@ -6,6 +6,8 @@ import { useOutletStore } from '@/stores/outlet'
 import { useDevice } from '@/composables/useDevice'
 
 export interface ActiveRole {
+  user_id?: string
+  user_name?: string
   id: string
   name: string
   role_type: 'admin' | 'cashier'

@@ -264,7 +264,11 @@ onUnmounted(() => {
           v-if="authStore.activeRole"
           class="rounded bg-[#147d6d] px-2 py-1 text-xs font-semibold text-teal-50"
         >
-          {{ authStore.activeRole.name }}
+          {{
+            authStore.activeRole.user_name
+              ? `${authStore.activeRole.user_name} (${authStore.activeRole.name})`
+              : authStore.activeRole.name
+          }}
         </span>
         <span class="hidden text-xs text-teal-100 sm:inline">
           {{ authStore.user?.email }}

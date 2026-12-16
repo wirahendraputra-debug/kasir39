@@ -11,11 +11,21 @@ interface AppRoleRow {
   id: string
   name: string
   role_type: 'admin' | 'cashier'
-  pin_code: string
   allowed_menus: string[]
   can_void_sale: boolean
   is_active: boolean
   created_at: string
+}
+
+interface AppUserRow {
+  id: string
+  name: string
+  pin_code: string
+  role_id: string
+  is_active: boolean
+  created_at: string
+  role_name?: string
+  role_type?: 'admin' | 'cashier'
 }
 
 const MENU_OPTIONS = [
@@ -48,72 +58,98 @@ const MENU_OPTIONS = [
   { path: '/pengaturan', label: 'Pengaturan PPN' },
 ]
 
-const columns: TableColumn[] = [
+const roleColumns: TableColumn[] = [
   { key: 'name', label: 'Nama Role' },
   { key: 'role_type', label: 'Jenis', width: 'w-28', align: 'center' },
   { key: 'allowed_menus', label: 'Akses Menu' },
+  { key: 'user_count', label: 'Jumlah User', width: 'w-28', align: 'center' },
+  { key: 'is_active', label: 'Status', width: 'w-28', align: 'center' },
+]
+
+const userColumns: TableColumn[] = [
+  { key: 'name', label: 'Nama User' },
+  { key: 'role_name', label: 'Role Akses', width: 'w-44' },
+  { key: 'pin_code', label: 'PIN', width: 'w-28', align: 'center' },
   { key: 'is_active', label: 'Status', width: 'w-28', align: 'center' },
 ]
 
 const authStore = useAuthStore()
-
-const roles = ref<AppRoleRow[]>([])
-const loading = ref(false)
-const pageError = ref('')
 const { showToast } = useToast()
 
-watch(pageError, (msg) => {
-  if (msg) {
-    showToast(msg, 'error')
-    pageError.value = ''
-  }
-})
+const activeTab = ref<'roles' | 'users'>('roles')
+const roles = ref<AppRoleRow[]>([])
+const users = ref<AppUserRow[]>([])
+const loading = ref(false)
 const searchQuery = ref('')
 const showInactive = ref(false)
 const selectedIndex = ref(0)
 const searchInput = ref<HTMLInputElement | null>(null)
 
-// Modal tambah / edit role
-const formModalOpen = ref(false)
+// Modal Role
+const roleModalOpen = ref(false)
 const editingRole = ref<AppRoleRow | null>(null)
-const formName = ref('')
-const formType = ref<'admin' | 'cashier'>('cashier')
-const formPin = ref('')
-const formMenus = ref<string[]>(['/'])
-const formCanVoidSale = ref(false)
-const formError = ref('')
-const saving = ref(false)
+const roleFormName = ref('')
+const roleFormType = ref<'admin' | 'cashier'>('cashier')
+const roleFormMenus = ref<string[]>(['/'])
+const roleFormCanVoid = ref(false)
+const savingRole = ref(false)
 
-// Modal konfirmasi nonaktifkan / aktifkan
+// Modal User Akses
+const userModalOpen = ref(false)
+const editingUser = ref<AppUserRow | null>(null)
+const userFormName = ref('')
+const userFormRoleId = ref('')
+const userFormPin = ref('')
+const savingUser = ref(false)
+
+// Modal Konfirmasi Aktif/Nonaktif
 const confirmModalOpen = ref(false)
+const confirmKind = ref<'role' | 'user'>('role')
 const targetRole = ref<AppRoleRow | null>(null)
-const confirmError = ref('')
+const targetUser = ref<AppUserRow | null>(null)
 const updatingStatus = ref(false)
 
-const isAnyModalOpen = computed(() => formModalOpen.value || confirmModalOpen.value)
+const isAnyModalOpen = computed(
+  () => roleModalOpen.value || userModalOpen.value || confirmModalOpen.value
+)
+
+const activeRoles = computed(() => roles.value.filter((r) => r.is_active))
+
+const userCountByRole = computed(() => {
+  const map = new Map<string, number>()
+  for (const u of users.value) {
+    if (u.is_active) {
+      map.set(u.role_id, (map.get(u.role_id) ?? 0) + 1)
+    }
+  }
+  return map
+})
 
 const filteredRoles = computed(() => {
-  const keyword = searchQuery.value.trim().toLowerCase()
+  const kw = searchQuery.value.trim().toLowerCase()
   return roles.value.filter((item) => {
     if (!showInactive.value && !item.is_active) return false
-    if (!keyword) return true
-    return item.name.toLowerCase().includes(keyword)
+    if (!kw) return true
+    return item.name.toLowerCase().includes(kw)
   })
 })
 
-const selectedRole = computed<AppRoleRow | null>(() => {
-  if (selectedIndex.value < 0 || selectedIndex.value >= filteredRoles.value.length) {
-    return null
-  }
-  return filteredRoles.value[selectedIndex.value]
+const filteredUsers = computed(() => {
+  const kw = searchQuery.value.trim().toLowerCase()
+  return users.value.filter((item) => {
+    if (!showInactive.value && !item.is_active) return false
+    if (!kw) return true
+    return (
+      item.name.toLowerCase().includes(kw) ||
+      (item.role_name ?? '').toLowerCase().includes(kw)
+    )
+  })
 })
 
-watch(filteredRoles, (list) => {
-  if (list.length === 0) {
-    selectedIndex.value = -1
-  } else if (selectedIndex.value < 0 || selectedIndex.value >= list.length) {
-    selectedIndex.value = 0
-  }
+watch([activeTab, filteredRoles, filteredUsers], () => {
+  const len = activeTab.value === 'roles' ? filteredRoles.value.length : filteredUsers.value.length
+  if (len === 0) selectedIndex.value = -1
+  else if (selectedIndex.value < 0 || selectedIndex.value >= len) selectedIndex.value = 0
 })
 
 function formatMenusLabel(paths: string[], type: 'admin' | 'cashier', canVoid: boolean): string {
@@ -124,118 +160,111 @@ function formatMenusLabel(paths: string[], type: 'admin' | 'cashier', canVoid: b
   return labels.join(', ')
 }
 
-async function fetchRoles() {
+async function fetchAll() {
   loading.value = true
-  pageError.value = ''
   try {
-    const { data, error } = await supabase
-      .from('app_roles')
-      .select('id, name, role_type, pin_code, allowed_menus, can_void_sale, is_active, created_at')
-      .order('role_type', { ascending: false })
-      .order('name', { ascending: true })
+    await supabase.rpc('ensure_outlet_defaults')
 
-    if (error) {
-      pageError.value = 'Gagal memuat daftar role.'
+    const [{ data: roleData, error: roleErr }, { data: userData, error: userErr }] =
+      await Promise.all([
+        supabase
+          .from('app_roles')
+          .select('id, name, role_type, allowed_menus, can_void_sale, is_active, created_at')
+          .order('role_type', { ascending: false })
+          .order('name', { ascending: true }),
+        supabase
+          .from('app_users')
+          .select('id, name, pin_code, role_id, is_active, created_at')
+          .order('name', { ascending: true }),
+      ])
+
+    if (roleErr || userErr) {
+      showToast('Gagal memuat data role & user akses.', 'error')
       return
     }
-    roles.value = (data ?? []) as AppRoleRow[]
+
+    roles.value = (roleData ?? []) as AppRoleRow[]
+    const roleMap = new Map(roles.value.map((r) => [r.id, r]))
+    users.value = ((userData ?? []) as AppUserRow[]).map((u) => {
+      const r = roleMap.get(u.role_id)
+      return {
+        ...u,
+        role_name: r?.name ?? '-',
+        role_type: r?.role_type,
+      }
+    })
   } catch {
-    pageError.value = 'Gagal terhubung ke server. Periksa koneksi internet Anda.'
+    showToast('Gagal terhubung ke server.', 'error')
   } finally {
     loading.value = false
   }
 }
 
-function moveSelection(delta: number) {
-  const count = filteredRoles.value.length
-  if (count === 0) return
-  if (selectedIndex.value < 0) {
-    selectedIndex.value = 0
-    return
-  }
-  const next = selectedIndex.value + delta
-  if (next >= 0 && next < count) {
-    selectedIndex.value = next
-  }
-}
-
 function openCreateModal() {
-  editingRole.value = null
-  formName.value = ''
-  formType.value = 'cashier'
-  formPin.value = ''
-  formMenus.value = ['/', '/riwayat']
-  formCanVoidSale.value = false
-  formError.value = ''
-  formModalOpen.value = true
-}
-
-function openEditModal(role: AppRoleRow) {
-  editingRole.value = role
-  formName.value = role.name
-  formType.value = role.role_type
-  formPin.value = role.pin_code
-  formMenus.value = [...(role.allowed_menus ?? [])]
-  formCanVoidSale.value = Boolean(role.can_void_sale)
-  formError.value = ''
-  formModalOpen.value = true
-}
-
-function openConfirmModal(role: AppRoleRow) {
-  if (role.id === authStore.activeRole?.id && role.is_active) {
-    pageError.value = 'Tidak dapat menonaktifkan role yang sedang digunakan.'
-    return
+  if (activeTab.value === 'roles') {
+    editingRole.value = null
+    roleFormName.value = ''
+    roleFormType.value = 'cashier'
+    roleFormMenus.value = ['/', '/riwayat']
+    roleFormCanVoid.value = false
+    roleModalOpen.value = true
+  } else {
+    editingUser.value = null
+    userFormName.value = ''
+    userFormRoleId.value = activeRoles.value[0]?.id ?? ''
+    userFormPin.value = ''
+    userModalOpen.value = true
   }
-  pageError.value = ''
-  targetRole.value = role
-  confirmError.value = ''
-  confirmModalOpen.value = true
+}
+
+function openEditRole(role: AppRoleRow) {
+  editingRole.value = role
+  roleFormName.value = role.name
+  roleFormType.value = role.role_type
+  roleFormMenus.value = [...(role.allowed_menus ?? [])]
+  roleFormCanVoid.value = Boolean(role.can_void_sale)
+  roleModalOpen.value = true
+}
+
+function openEditUser(user: AppUserRow) {
+  editingUser.value = user
+  userFormName.value = user.name
+  userFormRoleId.value = user.role_id
+  userFormPin.value = user.pin_code
+  userModalOpen.value = true
 }
 
 function toggleMenuPath(path: string) {
-  const idx = formMenus.value.indexOf(path)
-  if (idx >= 0) {
-    formMenus.value.splice(idx, 1)
-  } else {
-    formMenus.value.push(path)
-  }
+  const idx = roleFormMenus.value.indexOf(path)
+  if (idx >= 0) roleFormMenus.value.splice(idx, 1)
+  else roleFormMenus.value.push(path)
 }
 
 async function saveRole() {
-  if (saving.value) return
-  const trimmedName = formName.value.trim()
-  const trimmedPin = formPin.value.trim()
-
+  if (savingRole.value) return
+  const trimmedName = roleFormName.value.trim()
   if (!trimmedName) {
-    formError.value = 'Nama role wajib diisi.'
-    return
-  }
-  if (!trimmedPin || trimmedPin.length < 4) {
-    formError.value = 'PIN minimal 4 karakter.'
+    showToast('Nama role wajib diisi.', 'error')
     return
   }
 
   const menusToSave =
-    formType.value === 'admin'
+    roleFormType.value === 'admin'
       ? MENU_OPTIONS.map((m) => m.path)
-      : formMenus.value.length > 0
-        ? formMenus.value
+      : roleFormMenus.value.length > 0
+        ? roleFormMenus.value
         : ['/']
+  const canVoidToSave = roleFormType.value === 'admin' ? true : roleFormCanVoid.value
 
-  saving.value = true
-  formError.value = ''
-
-  const canVoidToSave = formType.value === 'admin' ? true : formCanVoidSale.value
-
-  const payload = {
-    name: trimmedName,
-    role_type: formType.value,
-    pin_code: trimmedPin,
-    allowed_menus: menusToSave,
-    can_void_sale: canVoidToSave,
-  }
-
+  savingRole.value = true
   try {
+    const payload = {
+      name: trimmedName,
+      role_type: roleFormType.value,
+      allowed_menus: menusToSave,
+      can_void_sale: canVoidToSave,
+    }
+
     if (editingRole.value) {
       const { error } = await supabase
         .from('app_roles')
@@ -243,62 +272,161 @@ async function saveRole() {
         .eq('id', editingRole.value.id)
 
       if (error) {
-        formError.value =
-          error.code === '23505' ? 'Nama role sudah ada.' : 'Gagal menyimpan perubahan role.'
+        showToast(
+          error.code === '23505' ? 'Nama role sudah ada.' : 'Gagal menyimpan perubahan role.',
+          'error'
+        )
         return
       }
 
       if (editingRole.value.id === authStore.activeRole?.id) {
         authStore.setActiveRole({
+          ...authStore.activeRole,
           id: editingRole.value.id,
           name: trimmedName,
-          role_type: formType.value,
+          role_type: roleFormType.value,
           allowed_menus: menusToSave,
           can_void_sale: canVoidToSave,
         })
       }
+      showToast('Role berhasil diperbarui.', 'success')
     } else {
-      const { error } = await supabase.from('app_roles').insert(payload)
+      const { error } = await supabase.from('app_roles').insert({
+        ...payload,
+        pin_code: '123456',
+      })
+      if (error) {
+        showToast(error.code === '23505' ? 'Nama role sudah ada.' : 'Gagal menambah role.', 'error')
+        return
+      }
+      showToast('Role baru berhasil dibuat.', 'success')
+    }
+
+    roleModalOpen.value = false
+    await fetchAll()
+  } finally {
+    savingRole.value = false
+  }
+}
+
+async function saveUser() {
+  if (savingUser.value) return
+  const trimmedName = userFormName.value.trim()
+  const trimmedPin = userFormPin.value.trim()
+
+  if (!trimmedName) {
+    showToast('Nama user wajib diisi.', 'error')
+    return
+  }
+  if (!userFormRoleId.value) {
+    showToast('Pilih satu role untuk user ini.', 'error')
+    return
+  }
+  if (!trimmedPin || trimmedPin.length < 4) {
+    showToast('PIN minimal 4 karakter.', 'error')
+    return
+  }
+
+  savingUser.value = true
+  try {
+    const payload = {
+      name: trimmedName,
+      role_id: userFormRoleId.value,
+      pin_code: trimmedPin,
+    }
+
+    if (editingUser.value) {
+      const { error } = await supabase
+        .from('app_users')
+        .update(payload)
+        .eq('id', editingUser.value.id)
 
       if (error) {
-        formError.value = error.code === '23505' ? 'Nama role sudah ada.' : 'Gagal menambah role.'
+        showToast(
+          error.code === '23505' ? 'Nama user sudah terdaftar.' : 'Gagal memperbarui user akses.',
+          'error'
+        )
+        return
+      }
+      showToast('User akses berhasil diperbarui.', 'success')
+    } else {
+      const { error } = await supabase.from('app_users').insert(payload)
+      if (error) {
+        showToast(
+          error.code === '23505' ? 'Nama user sudah terdaftar.' : 'Gagal menambah user akses.',
+          'error'
+        )
+        return
+      }
+      showToast('User akses baru berhasil dibuat.', 'success')
+    }
+
+    userModalOpen.value = false
+    await fetchAll()
+  } finally {
+    savingUser.value = false
+  }
+}
+
+function openConfirmRole(role: AppRoleRow) {
+  if (role.id === authStore.activeRole?.id && role.is_active) {
+    showToast('Tidak dapat menonaktifkan role yang sedang digunakan.', 'error')
+    return
+  }
+  confirmKind.value = 'role'
+  targetRole.value = role
+  targetUser.value = null
+  confirmModalOpen.value = true
+}
+
+function openConfirmUser(user: AppUserRow) {
+  if (user.id === authStore.activeRole?.user_id && user.is_active) {
+    showToast('Tidak dapat menonaktifkan user yang sedang login.', 'error')
+    return
+  }
+  confirmKind.value = 'user'
+  targetUser.value = user
+  targetRole.value = null
+  confirmModalOpen.value = true
+}
+
+async function confirmToggleStatus() {
+  if (updatingStatus.value) return
+  updatingStatus.value = true
+  try {
+    if (confirmKind.value === 'role' && targetRole.value) {
+      const { error } = await supabase
+        .from('app_roles')
+        .update({ is_active: !targetRole.value.is_active })
+        .eq('id', targetRole.value.id)
+      if (error) {
+        showToast('Gagal mengubah status role.', 'error')
+        return
+      }
+    } else if (confirmKind.value === 'user' && targetUser.value) {
+      const { error } = await supabase
+        .from('app_users')
+        .update({ is_active: !targetUser.value.is_active })
+        .eq('id', targetUser.value.id)
+      if (error) {
+        showToast('Gagal mengubah status user.', 'error')
         return
       }
     }
 
-    formModalOpen.value = false
-    await fetchRoles()
-  } catch {
-    formError.value = 'Gagal terhubung ke server. Periksa koneksi internet Anda.'
-  } finally {
-    saving.value = false
-  }
-}
-
-async function toggleRoleStatus() {
-  if (!targetRole.value || updatingStatus.value) return
-  updatingStatus.value = true
-  confirmError.value = ''
-
-  const nextActive = !targetRole.value.is_active
-  try {
-    const { error } = await supabase
-      .from('app_roles')
-      .update({ is_active: nextActive })
-      .eq('id', targetRole.value.id)
-
-    if (error) {
-      confirmError.value = 'Gagal mengubah status role.'
-      return
-    }
-
     confirmModalOpen.value = false
-    await fetchRoles()
-  } catch {
-    confirmError.value = 'Gagal terhubung ke server. Periksa koneksi internet Anda.'
+    showToast('Status berhasil diperbarui.', 'success')
+    await fetchAll()
   } finally {
     updatingStatus.value = false
   }
+}
+
+function moveSelection(delta: number) {
+  const count = activeTab.value === 'roles' ? filteredRoles.value.length : filteredUsers.value.length
+  if (count === 0) return
+  const next = selectedIndex.value + delta
+  if (next >= 0 && next < count) selectedIndex.value = next
 }
 
 useKeyboardShortcuts(
@@ -323,7 +451,6 @@ useKeyboardShortcuts(
     {
       key: 'ArrowUp',
       label: 'Baris Sebelumnya',
-      allowInInput: true,
       handler: () => {
         if (!isAnyModalOpen.value) moveSelection(-1)
       },
@@ -331,7 +458,6 @@ useKeyboardShortcuts(
     {
       key: 'ArrowDown',
       label: 'Baris Berikutnya',
-      allowInInput: true,
       handler: () => {
         if (!isAnyModalOpen.value) moveSelection(1)
       },
@@ -339,47 +465,29 @@ useKeyboardShortcuts(
     {
       key: 'Enter',
       label: 'Edit',
-      allowInInput: true,
       handler: () => {
-        if (!isAnyModalOpen.value && selectedRole.value) {
-          openEditModal(selectedRole.value)
-        }
-      },
-    },
-    {
-      key: 'Delete',
-      label: 'Nonaktifkan',
-      handler: () => {
-        if (!isAnyModalOpen.value && selectedRole.value) {
-          openConfirmModal(selectedRole.value)
-        }
-      },
-    },
-    {
-      key: 'Escape',
-      label: 'Batal',
-      handler: () => {
-        if (!isAnyModalOpen.value && searchQuery.value) {
-          searchQuery.value = ''
-          searchInput.value?.focus()
+        if (isAnyModalOpen.value || selectedIndex.value < 0) return
+        if (activeTab.value === 'roles') {
+          const r = filteredRoles.value[selectedIndex.value]
+          if (r) openEditRole(r)
+        } else {
+          const u = filteredUsers.value[selectedIndex.value]
+          if (u) openEditUser(u)
         }
       },
     },
   ],
   [
-    { keys: 'Alt+M', label: 'Menu' },
-    { keys: 'F2', label: 'Tambah' },
+    { keys: 'F2', label: 'Tambah Role / User' },
     { keys: 'F4', label: 'Cari' },
     { keys: '↑ / ↓', label: 'Pilih Baris' },
-    { keys: 'Enter', label: 'Edit / Simpan' },
-    { keys: 'Del', label: 'Nonaktifkan' },
-    { keys: 'Esc', label: 'Tutup' },
+    { keys: 'Enter', label: 'Edit Terpilih' },
+    { keys: 'Esc', label: 'Tutup Modal' },
   ]
 )
 
-onMounted(async () => {
-  searchInput.value?.focus()
-  await fetchRoles()
+onMounted(() => {
+  void fetchAll()
 })
 </script>
 
@@ -387,55 +495,81 @@ onMounted(async () => {
   <section class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 class="text-xl font-bold text-slate-900">Setup Role &amp; Akses</h2>
+        <h2 class="text-xl font-bold text-slate-900">Setup Role &amp; User Akses</h2>
         <p class="text-xs text-slate-600">
-          Atur PIN dan hak akses menu untuk masing-masing role (Admin / Kasir).
+          Buat Role hak akses menu terlebih dahulu, lalu buat User Akses dengan PIN (1 Role bisa untuk banyak User, 1 User hanya punya 1 Role).
         </p>
       </div>
-
       <button
         type="button"
-        class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700"
+        class="rounded-md bg-[#0f766e] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0d655e]"
         @click="openCreateModal"
       >
-        + Tambah Role (F2)
+        {{ activeTab === 'roles' ? '+ Tambah Role (F2)' : '+ Tambah User Akses (F2)' }}
       </button>
     </div>
 
+    <!-- Tab Role vs User Akses -->
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="w-full max-w-sm">
-        <label for="cari-role" class="sr-only">Cari role</label>
-        <input
-          id="cari-role"
-          ref="searchInput"
-          v-model="searchQuery"
-          type="text"
-          placeholder="Cari nama role... (F4)"
-          class="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-        />
+      <div class="inline-flex rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
+        <button
+          type="button"
+          class="rounded-md px-4 py-1.5 text-xs font-semibold transition-colors"
+          :class="
+            activeTab === 'roles'
+              ? 'bg-[#0f766e] text-white'
+              : 'text-slate-700 hover:bg-slate-100'
+          "
+          @click="activeTab = 'roles'"
+        >
+          1. Role Akses ({{ roles.length }})
+        </button>
+        <button
+          type="button"
+          class="rounded-md px-4 py-1.5 text-xs font-semibold transition-colors"
+          :class="
+            activeTab === 'users'
+              ? 'bg-[#0f766e] text-white'
+              : 'text-slate-700 hover:bg-slate-100'
+          "
+          @click="activeTab = 'users'"
+        >
+          2. User Akses / PIN ({{ users.length }})
+        </button>
       </div>
+    </div>
 
-      <label class="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700">
-        <input
-          v-model="showInactive"
-          type="checkbox"
-          class="h-4 w-4 rounded border-slate-300 text-teal-600"
-        />
-        Tampilkan role nonaktif
+    <!-- Search & Filter -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <input
+        ref="searchInput"
+        v-model="searchQuery"
+        type="text"
+        :placeholder="activeTab === 'roles' ? 'Cari nama role... (F4)' : 'Cari nama user atau role... (F4)'"
+        class="w-full max-w-sm rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+      />
+      <label class="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+        <input v-model="showInactive" type="checkbox" class="rounded border-slate-300" />
+        <span>Tampilkan yang nonaktif</span>
       </label>
     </div>
 
+    <!-- Tabel Role -->
     <DataTable
+      v-if="activeTab === 'roles'"
       v-model:selected-index="selectedIndex"
-      :columns="columns"
+      :columns="roleColumns"
       :rows="filteredRoles"
       :loading="loading"
-      empty-message="Belum ada data role."
-      @row-activate="(row) => openEditModal(row)"
+      empty-message="Belum ada role."
+      @row-activate="openEditRole"
     >
+      <template #cell-name="{ row }">
+        <span class="font-semibold text-slate-900">{{ row.name }}</span>
+      </template>
       <template #cell-role_type="{ row }">
         <span
-          class="inline-flex rounded-full px-2 py-0.5 text-xs font-medium"
+          class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
           :class="
             row.role_type === 'admin'
               ? 'bg-purple-100 text-purple-800'
@@ -445,30 +579,30 @@ onMounted(async () => {
           {{ row.role_type === 'admin' ? 'Admin' : 'Kasir' }}
         </span>
       </template>
-
       <template #cell-allowed_menus="{ row }">
         <span class="text-xs text-slate-600">
           {{ formatMenusLabel(row.allowed_menus, row.role_type, row.can_void_sale) }}
         </span>
       </template>
-
+      <template #cell-user_count="{ row }">
+        <span class="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+          {{ userCountByRole.get(row.id) ?? 0 }} user
+        </span>
+      </template>
       <template #cell-is_active="{ row }">
         <span
-          class="inline-flex rounded-full px-2 py-0.5 text-xs font-medium"
-          :class="
-            row.is_active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'
-          "
+          class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+          :class="row.is_active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'"
         >
           {{ row.is_active ? 'Aktif' : 'Nonaktif' }}
         </span>
       </template>
-
       <template #actions="{ row }">
-        <div class="inline-flex items-center gap-2">
+        <div class="inline-flex items-center gap-1.5">
           <button
             type="button"
             class="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-            @click.stop="openEditModal(row)"
+            @click.stop="openEditRole(row)"
           >
             Edit
           </button>
@@ -480,7 +614,7 @@ onMounted(async () => {
                 ? 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
                 : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
             "
-            @click.stop="openConfirmModal(row)"
+            @click.stop="openConfirmRole(row)"
           >
             {{ row.is_active ? 'Nonaktifkan' : 'Aktifkan' }}
           </button>
@@ -488,168 +622,234 @@ onMounted(async () => {
       </template>
     </DataTable>
 
+    <!-- Tabel User Akses -->
+    <DataTable
+      v-else
+      v-model:selected-index="selectedIndex"
+      :columns="userColumns"
+      :rows="filteredUsers"
+      :loading="loading"
+      empty-message="Belum ada user akses. Klik Tambah User Akses (F2)."
+      @row-activate="openEditUser"
+    >
+      <template #cell-name="{ row }">
+        <span class="font-semibold text-slate-900">{{ row.name }}</span>
+      </template>
+      <template #cell-role_name="{ row }">
+        <span
+          class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+          :class="
+            row.role_type === 'admin'
+              ? 'bg-purple-100 text-purple-800'
+              : 'bg-teal-100 text-teal-800'
+          "
+        >
+          {{ row.role_name }}
+        </span>
+      </template>
+      <template #cell-pin_code>
+        <span class="font-mono text-xs text-slate-500">••••••</span>
+      </template>
+      <template #cell-is_active="{ row }">
+        <span
+          class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+          :class="row.is_active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'"
+        >
+          {{ row.is_active ? 'Aktif' : 'Nonaktif' }}
+        </span>
+      </template>
+      <template #actions="{ row }">
+        <div class="inline-flex items-center gap-1.5">
+          <button
+            type="button"
+            class="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            @click.stop="openEditUser(row)"
+          >
+            Edit
+          </button>
+          <button
+            type="button"
+            class="rounded border px-2.5 py-1 text-xs font-medium"
+            :class="
+              row.is_active
+                ? 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+            "
+            @click.stop="openConfirmUser(row)"
+          >
+            {{ row.is_active ? 'Nonaktifkan' : 'Aktifkan' }}
+          </button>
+        </div>
+      </template>
+    </DataTable>
+
+    <!-- Modal Tambah / Edit Role -->
     <BaseModal
-      v-model="formModalOpen"
-      :title="editingRole ? 'Edit Role & Akses' : 'Tambah Role & Akses'"
+      v-model="roleModalOpen"
+      :title="editingRole ? 'Edit Role Akses' : 'Tambah Role Akses'"
       max-width="max-w-lg"
     >
       <form class="space-y-4" @submit.prevent="saveRole">
-        <div
-          v-if="formError"
-          role="alert"
-          class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
-        >
-          {{ formError }}
-        </div>
-
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label for="role-nama" class="block text-sm font-medium text-slate-700">
-              Nama Role
-            </label>
-            <input
-              id="role-nama"
-              v-model="formName"
-              data-autofocus
-              type="text"
-              placeholder="Contoh: Kasir Pagi"
-              class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
-            />
-          </div>
-
-          <div>
-            <label for="role-jenis" class="block text-sm font-medium text-slate-700">
-              Jenis Role
-            </label>
-            <select
-              id="role-jenis"
-              v-model="formType"
-              class="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-            >
-              <option value="cashier">Kasir (Terbatas sesuai menu)</option>
-              <option value="admin">Admin (Akses penuh)</option>
-            </select>
-          </div>
-        </div>
-
         <div>
-          <label for="role-pin-edit" class="block text-sm font-medium text-slate-700">
-            PIN Masuk (minimal 4 karakter)
-          </label>
+          <label class="block text-xs font-semibold text-slate-700">Nama Role</label>
           <input
-            id="role-pin-edit"
-            v-model="formPin"
+            v-model="roleFormName"
+            data-autofocus
             type="text"
-            inputmode="numeric"
-            placeholder="Contoh: 123456"
-            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900"
+            placeholder="Contoh: Kasir Pagi, Kepala Gudang"
+            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
           />
         </div>
 
-        <div v-if="formType === 'cashier'" class="space-y-3">
-          <div>
-            <span class="block text-sm font-medium text-slate-700">Hak Akses Menu</span>
-            <div class="mt-2 grid grid-cols-2 gap-2 rounded-md border border-slate-200 bg-slate-50 p-3">
-              <label
-                v-for="m in MENU_OPTIONS"
-                :key="m.path"
-                class="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-800"
-              >
-                <input
-                  type="checkbox"
-                  :checked="formMenus.includes(m.path)"
-                  class="h-4 w-4 rounded border-slate-300 text-teal-600"
-                  @change="toggleMenuPath(m.path)"
-                />
-                {{ m.label }}
-              </label>
-            </div>
-          </div>
-
-          <label class="flex cursor-pointer items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
-            <input
-              v-model="formCanVoidSale"
-              type="checkbox"
-              class="h-4 w-4 rounded border-amber-400 text-amber-600"
-            />
-            Boleh Hapus / Batalkan Transaksi tanpa PIN Admin
-          </label>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700">Jenis Role</label>
+          <select
+            v-model="roleFormType"
+            class="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+          >
+            <option value="cashier">Kasir / Terbatas</option>
+            <option value="admin">Admin (Semua Menu)</option>
+          </select>
         </div>
 
-        <div v-else class="rounded-md bg-purple-50 px-3 py-2 text-xs text-purple-800">
-          Role <strong>Admin</strong> otomatis memiliki akses ke seluruh menu termasuk Setup Role &amp; Akses.
+        <div v-if="roleFormType !== 'admin'" class="space-y-2">
+          <span class="block text-xs font-semibold text-slate-700">Hak Akses Menu</span>
+          <div class="grid max-h-52 grid-cols-2 gap-1.5 overflow-y-auto rounded border border-slate-200 p-2.5">
+            <label
+              v-for="m in MENU_OPTIONS"
+              :key="m.path"
+              class="flex cursor-pointer items-center gap-2 text-xs text-slate-700"
+            >
+              <input
+                type="checkbox"
+                :checked="roleFormMenus.includes(m.path)"
+                class="rounded border-slate-300"
+                @change="toggleMenuPath(m.path)"
+              />
+              <span>{{ m.label }}</span>
+            </label>
+          </div>
+
+          <label class="flex cursor-pointer items-center gap-2 pt-1 text-xs font-medium text-slate-800">
+            <input v-model="roleFormCanVoid" type="checkbox" class="rounded border-slate-300" />
+            <span>Izinkan hapus / batalkan transaksi</span>
+          </label>
         </div>
 
         <div class="flex justify-end gap-2 pt-2">
           <button
             type="button"
-            class="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
-            @click="formModalOpen = false"
+            class="rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            @click="roleModalOpen = false"
           >
             Batal (Esc)
           </button>
           <button
             type="submit"
-            :disabled="saving"
-            class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-60"
+            :disabled="savingRole"
+            class="rounded-md bg-[#0f766e] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0d655e] disabled:opacity-50"
           >
-            {{ saving ? 'Menyimpan...' : 'Simpan (Enter)' }}
+            {{ savingRole ? 'Menyimpan...' : 'Simpan Role' }}
           </button>
         </div>
       </form>
     </BaseModal>
 
+    <!-- Modal Tambah / Edit User Akses -->
     <BaseModal
-      v-model="confirmModalOpen"
-      :title="targetRole?.is_active ? 'Nonaktifkan Role' : 'Aktifkan Role'"
+      v-model="userModalOpen"
+      :title="editingUser ? 'Edit User Akses' : 'Tambah User Akses'"
     >
-      <div class="space-y-4">
-        <div
-          v-if="confirmError"
-          role="alert"
-          class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
-        >
-          {{ confirmError }}
+      <form class="space-y-4" @submit.prevent="saveUser">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700">Nama User</label>
+          <input
+            v-model="userFormName"
+            data-autofocus
+            type="text"
+            placeholder="Contoh: Budi, Siti, Owner"
+            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
+          />
         </div>
 
-        <p class="text-sm text-slate-700">
-          Apakah Anda yakin ingin
-          {{ targetRole?.is_active ? 'menonaktifkan' : 'mengaktifkan kembali' }} role
-          <strong class="font-semibold text-slate-900">{{ targetRole?.name }}</strong
-          >?
-        </p>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700">
+            Role Akses (1 User hanya 1 Role)
+          </label>
+          <select
+            v-model="userFormRoleId"
+            class="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+          >
+            <option value="">-- Pilih Role --</option>
+            <option v-for="r in activeRoles" :key="r.id" :value="r.id">
+              {{ r.name }} ({{ r.role_type === 'admin' ? 'Admin' : 'Kasir' }})
+            </option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700">PIN Login (min. 4 digit)</label>
+          <input
+            v-model="userFormPin"
+            type="password"
+            inputmode="numeric"
+            autocomplete="off"
+            placeholder="Masukkan PIN..."
+            class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm tracking-widest text-slate-900"
+          />
+        </div>
 
         <div class="flex justify-end gap-2 pt-2">
           <button
             type="button"
-            class="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
-            @click="confirmModalOpen = false"
+            class="rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            @click="userModalOpen = false"
           >
             Batal (Esc)
           </button>
           <button
-            type="button"
-            data-autofocus
-            :disabled="updatingStatus"
-            class="rounded-md px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
-            :class="
-              targetRole?.is_active
-                ? 'bg-red-600 hover:bg-red-700'
-                : 'bg-emerald-600 hover:bg-emerald-700'
-            "
-            @click="toggleRoleStatus"
+            type="submit"
+            :disabled="savingUser"
+            class="rounded-md bg-[#0f766e] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0d655e] disabled:opacity-50"
           >
-            {{
-              updatingStatus
-                ? 'Memproses...'
-                : targetRole?.is_active
-                  ? 'Ya, Nonaktifkan'
-                  : 'Ya, Aktifkan'
-            }}
+            {{ savingUser ? 'Menyimpan...' : 'Simpan User' }}
+          </button>
+        </div>
+      </form>
+    </BaseModal>
+
+    <!-- Modal Konfirmasi Status -->
+    <BaseModal v-model="confirmModalOpen" title="Konfirmasi Status">
+      <div class="space-y-4 text-sm text-slate-700">
+        <p v-if="confirmKind === 'role' && targetRole">
+          Apakah Anda yakin ingin
+          <strong>{{ targetRole.is_active ? 'menonaktifkan' : 'mengaktifkan' }}</strong>
+          role <strong>{{ targetRole.name }}</strong>?
+        </p>
+        <p v-else-if="confirmKind === 'user' && targetUser">
+          Apakah Anda yakin ingin
+          <strong>{{ targetUser.is_active ? 'menonaktifkan' : 'mengaktifkan' }}</strong>
+          user <strong>{{ targetUser.name }}</strong>?
+        </p>
+
+        <div class="flex justify-end gap-2">
+          <button
+            type="button"
+            class="rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            @click="confirmModalOpen = false"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            :disabled="updatingStatus"
+            class="rounded-md bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+            @click="confirmToggleStatus"
+          >
+            {{ updatingStatus ? 'Memproses...' : 'Ya, Lanjutkan' }}
           </button>
         </div>
       </div>
     </BaseModal>
   </section>
 </template>
-
