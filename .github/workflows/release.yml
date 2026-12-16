@@ -2,8 +2,8 @@ name: Release Windows EXE
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -28,6 +28,23 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Set automatic release version
+        shell: pwsh
+        run: |
+          $ver = "0.2.${{ github.run_number }}"
+          Write-Host "Building release version: $ver"
+          node -e "
+            const fs = require('fs');
+            for (const f of ['package.json', 'src-tauri/tauri.conf.json']) {
+              const j = JSON.parse(fs.readFileSync(f, 'utf8'));
+              j.version = '$ver';
+              fs.writeFileSync(f, JSON.stringify(j, null, 2) + '\n');
+            }
+            let cargo = fs.readFileSync('src-tauri/Cargo.toml', 'utf8');
+            cargo = cargo.replace(/^version\s*=\s*\"[^\"]+\"/m, 'version = \"$ver\"');
+            fs.writeFileSync('src-tauri/Cargo.toml', cargo);
+          "
+
       - name: Build and publish Tauri release
         uses: tauri-apps/tauri-action@v0
         env:
@@ -42,4 +59,3 @@ jobs:
           releaseBody: 'Pembaruan otomatis aplikasi desktop Pouchy POS.'
           releaseDraft: false
           prerelease: false
-
