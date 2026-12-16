@@ -34,6 +34,7 @@ const MENU_OPTIONS = [
   { path: '/produk', label: 'Produk' },
   { path: '/satuan', label: 'Satuan' },
   { path: '/supplier', label: 'Supplier' },
+  { path: '/pelanggan', label: 'Pelanggan & Member' },
   { path: '/barang-masuk', label: 'Barang Masuk' },
   { path: '/hutang', label: 'Hutang Supplier' },
   { path: '/bayar-hutang', label: 'Bayar Hutang' },

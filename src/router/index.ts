@@ -10,6 +10,7 @@ import CategoriesView from '@/views/CategoriesView.vue'
 import ProductsView from '@/views/ProductsView.vue'
 import UnitsView from '@/views/UnitsView.vue'
 import SuppliersView from '@/views/SuppliersView.vue'
+import CustomersView from '@/views/CustomersView.vue'
 import PurchasesView from '@/views/PurchasesView.vue'
 import PayablesView from '@/views/PayablesView.vue'
 import PaySupplierView from '@/views/PaySupplierView.vue'
@@ -112,6 +113,12 @@ const router = createRouter({
       name: 'supplier',
       component: SuppliersView,
       meta: { title: 'Supplier' },
+    },
+    {
+      path: '/pelanggan',
+      name: 'pelanggan',
+      component: CustomersView,
+      meta: { title: 'Pelanggan & Member' },
     },
     {
       path: '/barang-masuk',

@@ -22,6 +22,7 @@ import { parseOnlyQtyCommand, parseQtyAndKeyword } from '@/utils/qtyPrefix'
 import type { ReceiptPayload } from '@/utils/receiptFormatter'
 import { isTauriRuntime, printReceiptSilent } from '@/utils/tauriPrinter'
 import type { Product } from '@/types/product'
+import type { Customer, MembershipSettings } from '@/types/customer'
 import type {
   CashierSession,
   PaymentMethod,
@@ -244,6 +245,140 @@ async function loadLocalPaymentMethods() {
     // Gunakan default jika Dexie belum punya data
   }
 }
+
+// Pelanggan & Membership
+const customersList = ref<Customer[]>([])
+const selectedCustomer = ref<Customer | null>(null)
+const membershipSettings = ref<MembershipSettings>({
+  member_discount_percent: 0,
+  points_earn_per_amount: 0,
+  points_redeem_value: 0,
+})
+const pointsToRedeemInput = ref(0)
+const customerModalOpen = ref(false)
+const customerSearchQuery = ref('')
+const customerSearchInput = ref<HTMLInputElement | null>(null)
+const customerHighlightIndex = ref(0)
+
+async function loadCustomersAndMembershipSettings() {
+  try {
+    const localCusts = await offlineDb.customers.toArray()
+    customersList.value = localCusts.filter((c) => c.is_active)
+    const savedSettings = await getMetaValue<MembershipSettings>('membership_settings', {
+      member_discount_percent: 0,
+      points_earn_per_amount: 0,
+      points_redeem_value: 0,
+    })
+    membershipSettings.value = {
+      member_discount_percent: Number(savedSettings.member_discount_percent ?? 0),
+      points_earn_per_amount: Number(savedSettings.points_earn_per_amount ?? 0),
+      points_redeem_value: Number(savedSettings.points_redeem_value ?? 0),
+    }
+  } catch {
+    // Abaikan jika Dexie belum siap
+  }
+
+  if (isOnline.value) {
+    try {
+      const [custRes, settRes] = await Promise.all([
+        supabase
+          .from('customers')
+          .select('id, member_code, name, phone, address, is_member, points_balance, is_active, created_at, updated_at')
+          .eq('is_active', true)
+          .order('name', { ascending: true }),
+        supabase
+          .from('app_settings')
+          .select('member_discount_percent, points_earn_per_amount, points_redeem_value')
+          .limit(1)
+          .maybeSingle(),
+      ])
+      if (!custRes.error && custRes.data) {
+        const rows = (custRes.data as any[]).map((r) => ({
+          ...r,
+          points_balance: Number(r.points_balance ?? 0),
+        })) as Customer[]
+        customersList.value = rows
+      }
+      if (!settRes.error && settRes.data) {
+        const s = settRes.data as {
+          member_discount_percent?: number
+          points_earn_per_amount?: number
+          points_redeem_value?: number
+        }
+        const parsed: MembershipSettings = {
+          member_discount_percent: Number(s.member_discount_percent ?? 0),
+          points_earn_per_amount: Number(s.points_earn_per_amount ?? 0),
+          points_redeem_value: Number(s.points_redeem_value ?? 0),
+        }
+        membershipSettings.value = parsed
+        await setMetaValue('membership_settings', parsed).catch(() => {})
+      }
+    } catch {
+      // Gunakan data lokal jika fetch online gagal
+    }
+  }
+}
+
+const filteredCustomers = computed(() => {
+  const q = customerSearchQuery.value.trim().toLowerCase()
+  const list = customersList.value.filter((c) => {
+    if (!q) return true
+    return (
+      c.name.toLowerCase().includes(q) ||
+      (c.phone ?? '').toLowerCase().includes(q) ||
+      (c.member_code ?? '').toLowerCase().includes(q)
+    )
+  })
+  return [...list]
+    .sort((a, b) => {
+      if (a.is_member !== b.is_member) return a.is_member ? -1 : 1
+      return a.name.localeCompare(b.name, 'id')
+    })
+    .slice(0, 50)
+})
+
+watch(filteredCustomers, () => {
+  customerHighlightIndex.value = 0
+})
+
+function openCustomerModal() {
+  customerSearchQuery.value = ''
+  customerHighlightIndex.value = 0
+  customerModalOpen.value = true
+  nextTick(() => {
+    customerSearchInput.value?.focus()
+  })
+}
+
+function selectCustomer(cust: Customer | null) {
+  selectedCustomer.value = cust
+  pointsToRedeemInput.value = 0
+  customerModalOpen.value = false
+  nextTick(() => {
+    focusScanInput()
+  })
+}
+
+function handleCustomerModalKeyDown(event: KeyboardEvent) {
+  const items = filteredCustomers.value
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    if (items.length > 0) {
+      customerHighlightIndex.value = Math.min(items.length - 1, customerHighlightIndex.value + 1)
+    }
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    if (items.length > 0) {
+      customerHighlightIndex.value = Math.max(0, customerHighlightIndex.value - 1)
+    }
+  } else if (event.key === 'Enter') {
+    event.preventDefault()
+    const picked = items[customerHighlightIndex.value]
+    if (picked) {
+      selectCustomer(picked)
+    }
+  }
+}
 const payError = ref('')
 const paying = ref(false)
 
@@ -261,16 +396,65 @@ const isAnyModalOpen = computed(
     historyModalOpen.value ||
     saleDetailModalOpen.value ||
     adminPinModalOpen.value ||
-    nameSearchModalOpen.value
+    nameSearchModalOpen.value ||
+    customerModalOpen.value
 )
 
 const isStaleSession = computed(
   () => Boolean(activeSession.value && activeSession.value.transaction_date !== getMakassarToday())
 )
 
-const totalBelanja = computed(() =>
+const subtotalBelanja = computed(() =>
   cart.value.reduce((sum, item) => sum + Number(item.qty || 0) * item.unitPrice, 0)
 )
+
+const memberDiscountAmount = computed(() => {
+  if (!selectedCustomer.value?.is_member) return 0
+  const pct = Number(membershipSettings.value.member_discount_percent || 0)
+  if (pct <= 0) return 0
+  return Math.round((subtotalBelanja.value * pct) / 100)
+})
+
+const afterMemberDiscount = computed(() =>
+  Math.max(0, subtotalBelanja.value - memberDiscountAmount.value)
+)
+
+const maxRedeemablePoints = computed(() => {
+  if (!selectedCustomer.value?.is_member) return 0
+  const valPerPt = Number(membershipSettings.value.points_redeem_value || 0)
+  if (valPerPt <= 0) return 0
+  const balance = Math.max(0, Math.floor(Number(selectedCustomer.value.points_balance || 0)))
+  const maxByTotal = Math.floor(afterMemberDiscount.value / valPerPt)
+  return Math.min(balance, maxByTotal)
+})
+
+const effectivePointsRedeemed = computed(() => {
+  if (!selectedCustomer.value?.is_member) return 0
+  const raw = Math.floor(Number(pointsToRedeemInput.value || 0))
+  if (Number.isNaN(raw) || raw <= 0) return 0
+  return Math.min(raw, maxRedeemablePoints.value)
+})
+
+const pointsDiscountAmount = computed(
+  () => effectivePointsRedeemed.value * Number(membershipSettings.value.points_redeem_value || 0)
+)
+
+const totalBelanja = computed(() =>
+  Math.max(0, afterMemberDiscount.value - pointsDiscountAmount.value)
+)
+
+const estimatedPointsEarned = computed(() => {
+  if (!selectedCustomer.value?.is_member) return 0
+  const per = Number(membershipSettings.value.points_earn_per_amount || 0)
+  if (per <= 0) return 0
+  return Math.floor(totalBelanja.value / per)
+})
+
+watch(totalBelanja, (val) => {
+  if (payModalOpen.value && !isCashPayment.value) {
+    paidAmount.value = val
+  }
+})
 
 const changeAmount = computed(() => Number(paidAmount.value || 0) - totalBelanja.value)
 
@@ -1325,6 +1509,7 @@ function openPayModal() {
   }
   selectedPaymentMethodCode.value = 'tunai'
   paymentReference.value = ''
+  pointsToRedeemInput.value = 0
   paidAmount.value = totalBelanja.value
   payError.value = ''
   payModalOpen.value = true
@@ -1389,6 +1574,12 @@ async function saveOfflinePendingSale(paid: number) {
   const localNumber = await nextLocalReceiptNumber(now)
   const total = totalBelanja.value
   const change = Number((paid - total).toFixed(2))
+  const activeCustomer = selectedCustomer.value
+  const subtotal = subtotalBelanja.value
+  const memDisc = memberDiscountAmount.value
+  const ptsRedeemed = effectivePointsRedeemed.value
+  const ptsDisc = pointsDiscountAmount.value
+  const ptsEarned = estimatedPointsEarned.value
 
   const offlineItems: PendingSaleItem[] = cart.value.map((item) => {
     const selectedOpt = item.unitOptions.find((u) => u.unitId === item.selectedUnitId)
@@ -1415,6 +1606,12 @@ async function saveOfflinePendingSale(paid: number) {
     change,
     payment_method_code: activePaymentMethod.value.code,
     payment_reference: isCashPayment.value ? '' : paymentReference.value.trim(),
+    customer_id: activeCustomer?.id ?? null,
+    customer_name: activeCustomer?.name ?? undefined,
+    subtotal,
+    member_discount_amount: memDisc,
+    points_redeemed: ptsRedeemed,
+    points_discount_amount: ptsDisc,
     status: 'pending',
     retry_count: 0,
     next_retry_at: null,
@@ -1430,6 +1627,15 @@ async function saveOfflinePendingSale(paid: number) {
       await offlineDb.products.update(it.product_id, {
         stock: Number((localProd.stock - it.qty).toFixed(2)),
       })
+    }
+  }
+
+  if (activeCustomer?.is_member) {
+    const newPts = Math.max(0, Number(activeCustomer.points_balance ?? 0) - ptsRedeemed + ptsEarned)
+    await offlineDb.customers.update(activeCustomer.id, { points_balance: newPts }).catch(() => {})
+    const idx = customersList.value.findIndex((c) => c.id === activeCustomer.id)
+    if (idx >= 0) {
+      customersList.value[idx] = { ...customersList.value[idx], points_balance: newPts }
     }
   }
 
@@ -1453,6 +1659,13 @@ async function saveOfflinePendingSale(paid: number) {
     paymentMethodCode: activePaymentMethod.value.code,
     paymentMethodName: activePaymentMethod.value.name,
     paymentReference: isCashPayment.value ? '' : paymentReference.value.trim(),
+    customerName: activeCustomer?.name ?? undefined,
+    memberCode: activeCustomer?.is_member ? activeCustomer.member_code : undefined,
+    subtotal,
+    memberDiscountAmount: memDisc,
+    pointsRedeemed: ptsRedeemed,
+    pointsDiscountAmount: ptsDisc,
+    pointsEarned: ptsEarned,
     items: cart.value.map((item) => {
       const unitLabel =
         item.unitOptions.find((u) => u.unitId === item.selectedUnitId)?.label ?? item.baseUnit
@@ -1469,6 +1682,8 @@ async function saveOfflinePendingSale(paid: number) {
   sessionSalesTotal.value = Number((sessionSalesTotal.value + total).toFixed(2))
   cart.value = []
   selectedCartIndex.value = -1
+  selectedCustomer.value = null
+  pointsToRedeemInput.value = 0
   requestId.value = crypto.randomUUID()
   payModalOpen.value = false
   await nextTick()
@@ -1508,6 +1723,8 @@ async function submitPayment() {
       qty: Number(item.qty),
     }))
 
+    const activeCustomer = selectedCustomer.value
+    const ptsRedeemedInput = effectivePointsRedeemed.value
     const { data, error } = await supabase.rpc('create_sale', {
       p_request_id: requestId.value,
       p_paid: paid,
@@ -1515,6 +1732,8 @@ async function submitPayment() {
       p_session_id: activeSession.value?.id ?? null,
       p_payment_method_code: pmCode,
       p_payment_reference: refText,
+      p_customer_id: activeCustomer?.id ?? null,
+      p_points_redeemed: ptsRedeemedInput,
     })
 
     if (error) {
@@ -1535,6 +1754,11 @@ async function submitPayment() {
       paid?: number
       change?: number
       duplicate?: boolean
+      subtotal?: number
+      member_discount_amount?: number
+      points_redeemed?: number
+      points_discount_amount?: number
+      points_earned?: number
     } | null
 
     lastSaleSuccess.value = {
@@ -1555,6 +1779,13 @@ async function submitPayment() {
       paymentMethodCode: pmCode,
       paymentMethodName: pmName,
       paymentReference: refText,
+      customerName: activeCustomer?.name ?? undefined,
+      memberCode: activeCustomer?.is_member ? activeCustomer.member_code : undefined,
+      subtotal: Number(res?.subtotal ?? subtotalBelanja.value),
+      memberDiscountAmount: Number(res?.member_discount_amount ?? memberDiscountAmount.value),
+      pointsRedeemed: Number(res?.points_redeemed ?? ptsRedeemedInput),
+      pointsDiscountAmount: Number(res?.points_discount_amount ?? pointsDiscountAmount.value),
+      pointsEarned: Number(res?.points_earned ?? estimatedPointsEarned.value),
       items: cart.value.map((item) => {
         const unitLabel =
           item.unitOptions.find((u) => u.unitId === item.selectedUnitId)?.label ?? item.baseUnit
@@ -1581,9 +1812,26 @@ async function submitPayment() {
       }
     }
 
+    // Update poin lokal member jika ada
+    if (activeCustomer?.is_member) {
+      const ptsRedeemedActual = Number(res?.points_redeemed ?? ptsRedeemedInput)
+      const ptsEarnedActual = Number(res?.points_earned ?? estimatedPointsEarned.value)
+      const newPts = Math.max(
+        0,
+        Number(activeCustomer.points_balance ?? 0) - ptsRedeemedActual + ptsEarnedActual
+      )
+      await offlineDb.customers.update(activeCustomer.id, { points_balance: newPts }).catch(() => {})
+      const idx = customersList.value.findIndex((c) => c.id === activeCustomer.id)
+      if (idx >= 0) {
+        customersList.value[idx] = { ...customersList.value[idx], points_balance: newPts }
+      }
+    }
+
     // Reset keranjang dan buat requestId baru hanya jika sukses
     cart.value = []
     selectedCartIndex.value = -1
+    selectedCustomer.value = null
+    pointsToRedeemInput.value = 0
     requestId.value = crypto.randomUUID()
     payModalOpen.value = false
     await fetchSessionSalesTotal()
@@ -1726,6 +1974,14 @@ useKeyboardShortcuts(
       },
     },
     {
+      key: 'p',
+      alt: true,
+      label: 'Pelanggan',
+      handler: () => {
+        if (activeSession.value && !isAnyModalOpen.value) openCustomerModal()
+      },
+    },
+    {
       key: 'Escape',
       label: 'Batal',
       handler: () => {
@@ -1767,6 +2023,13 @@ useKeyboardShortcuts(
       },
     },
     {
+      keys: 'Alt+P',
+      label: 'Pelanggan',
+      action: () => {
+        if (activeSession.value && !isAnyModalOpen.value) openCustomerModal()
+      },
+    },
+    {
       keys: 'Esc',
       label: 'Batal',
       action: () => {
@@ -1794,6 +2057,7 @@ onMounted(async () => {
     await masterSyncStore.pullMasterData()
   }
   await loadLocalPaymentMethods()
+  await loadCustomersAndMembershipSettings()
   await fetchActiveSession()
 })
 
@@ -2131,6 +2395,27 @@ onUnmounted(() => {
             </button>
             <button
               type="button"
+              class="rounded border px-2.5 py-1 text-xs font-semibold transition-colors"
+              :class="
+                selectedCustomer
+                  ? 'border-teal-600 bg-teal-50 text-teal-900 hover:bg-teal-100'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+              "
+              @click="openCustomerModal"
+            >
+              <template v-if="selectedCustomer">
+                {{ selectedCustomer.is_member ? '★ ' : '' }}{{ selectedCustomer.name }}
+                <span v-if="selectedCustomer.is_member" class="ml-1 text-[10px] font-bold text-amber-700">
+                  ({{ selectedCustomer.points_balance }} poin)
+                </span>
+              </template>
+              <template v-else>
+                Pelanggan: Umum (Alt+P)
+              </template>
+            </button>
+
+            <button
+              type="button"
               :disabled="cart.length === 0"
               class="rounded bg-emerald-600 px-3 py-1 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
               @click="openPayModal"
@@ -2141,6 +2426,9 @@ onUnmounted(() => {
         </div>
 
         <div class="text-right">
+          <div v-if="memberDiscountAmount > 0" class="text-[11px] font-medium text-teal-700">
+            Subtotal {{ formatCurrency(subtotalBelanja) }} · Diskon Member -{{ formatCurrency(memberDiscountAmount) }}
+          </div>
           <span class="text-sm font-medium text-slate-600">Total Belanja:</span>
           <span class="ml-2 text-2xl font-extrabold text-slate-900">
             {{ formatCurrency(totalBelanja) }}
@@ -2163,6 +2451,75 @@ onUnmounted(() => {
           <div class="text-xs font-medium uppercase text-slate-600">Total Belanja</div>
           <div class="mt-1 text-3xl font-extrabold text-slate-900">
             {{ formatCurrency(totalBelanja) }}
+          </div>
+          <div
+            v-if="memberDiscountAmount > 0 || pointsDiscountAmount > 0"
+            class="mt-1.5 space-y-0.5 text-xs text-slate-600"
+          >
+            <div>Subtotal: {{ formatCurrency(subtotalBelanja) }}</div>
+            <div v-if="memberDiscountAmount > 0" class="text-emerald-700">
+              Diskon Member ({{ membershipSettings.member_discount_percent }}%): -{{ formatCurrency(memberDiscountAmount) }}
+            </div>
+            <div v-if="pointsDiscountAmount > 0" class="text-amber-700">
+              Tukar {{ effectivePointsRedeemed }} Poin: -{{ formatCurrency(pointsDiscountAmount) }}
+            </div>
+          </div>
+        </div>
+
+        <div
+          v-if="selectedCustomer"
+          class="rounded-md border border-teal-200 bg-teal-50/70 px-3 py-2 text-xs text-teal-900"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <span class="font-bold">{{ selectedCustomer.name }}</span>
+              <span
+                v-if="selectedCustomer.is_member"
+                class="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800"
+              >
+                Member · {{ selectedCustomer.member_code }}
+              </span>
+            </div>
+            <span v-if="selectedCustomer.is_member" class="font-semibold">
+              Saldo: {{ selectedCustomer.points_balance }} poin
+            </span>
+          </div>
+
+          <div
+            v-if="selectedCustomer.is_member && maxRedeemablePoints > 0"
+            class="mt-2 flex items-center justify-between gap-2 border-t border-teal-200 pt-2"
+          >
+            <label for="kasir-tukar-poin" class="font-medium text-teal-900">
+              Tukar Poin (maks {{ maxRedeemablePoints }}):
+            </label>
+            <div class="flex items-center gap-1.5">
+              <input
+                id="kasir-tukar-poin"
+                v-model.number="pointsToRedeemInput"
+                type="number"
+                min="0"
+                :max="maxRedeemablePoints"
+                step="1"
+                class="w-24 rounded border border-teal-300 bg-white px-2 py-1 text-right text-xs font-bold text-slate-900"
+                @input="paidAmount = !isCashPayment || paidAmount < totalBelanja ? totalBelanja : paidAmount"
+              />
+              <button
+                type="button"
+                class="rounded border border-teal-400 bg-white px-2 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
+                @click="
+                  pointsToRedeemInput = maxRedeemablePoints;
+                  paidAmount = totalBelanja;
+                "
+              >
+                Pakai Maks
+              </button>
+            </div>
+          </div>
+          <div
+            v-if="selectedCustomer.is_member && estimatedPointsEarned > 0"
+            class="mt-1 text-[11px] text-teal-800"
+          >
+            Estimasi poin didapat: +{{ estimatedPointsEarned }} poin
           </div>
         </div>
 
@@ -2852,6 +3209,82 @@ onUnmounted(() => {
           </button>
         </div>
       </form>
+    </BaseModal>
+
+    <BaseModal v-model="customerModalOpen" title="Pilih Pelanggan / Member (Alt+P)">
+      <div class="space-y-3" @keydown="handleCustomerModalKeyDown">
+        <div class="flex items-center gap-2">
+          <input
+            ref="customerSearchInput"
+            v-model="customerSearchQuery"
+            data-autofocus
+            type="text"
+            placeholder="Cari nama, no. HP, atau kode member (MBR-...)..."
+            class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
+          />
+          <button
+            v-if="selectedCustomer"
+            type="button"
+            class="shrink-0 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            @click="selectCustomer(null)"
+          >
+            Pembeli Umum
+          </button>
+        </div>
+
+        <div class="max-h-72 overflow-y-auto rounded-md border border-slate-200 divide-y divide-slate-100">
+          <div
+            v-if="filteredCustomers.length === 0"
+            class="px-4 py-6 text-center text-xs text-slate-500"
+          >
+            Pelanggan tidak ditemukan. Tambah pelanggan di menu Pelanggan & Member.
+          </div>
+          <button
+            v-for="(cust, idx) in filteredCustomers"
+            :key="cust.id"
+            type="button"
+            class="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm transition-colors"
+            :class="
+              idx === customerHighlightIndex
+                ? 'bg-teal-50 text-teal-950'
+                : 'bg-white text-slate-800 hover:bg-slate-50'
+            "
+            @click="selectCustomer(cust)"
+          >
+            <div>
+              <div class="font-semibold">
+                {{ cust.name }}
+                <span
+                  v-if="cust.is_member"
+                  class="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800"
+                >
+                  Member · {{ cust.member_code }}
+                </span>
+              </div>
+              <div class="text-xs text-slate-500">
+                {{ cust.phone || 'Tanpa no. HP' }}
+              </div>
+            </div>
+            <div class="text-right">
+              <div v-if="cust.is_member" class="text-xs font-bold text-teal-700">
+                {{ cust.points_balance }} poin
+              </div>
+              <div v-else class="text-[11px] text-slate-400">Non-Member</div>
+            </div>
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between text-[11px] text-slate-500">
+          <span>↑ / ↓ pilih · Enter gunakan · Esc tutup</span>
+          <button
+            type="button"
+            class="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            @click="selectCustomer(null)"
+          >
+            Set Pembeli Umum
+          </button>
+        </div>
+      </div>
     </BaseModal>
   </section>
 </template>

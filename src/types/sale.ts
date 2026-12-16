@@ -34,6 +34,13 @@ export interface ReceiptData {
   paymentMethodCode?: string
   paymentMethodName?: string
   paymentReference?: string
+  customerName?: string
+  memberCode?: string
+  subtotal?: number
+  memberDiscountAmount?: number
+  pointsRedeemed?: number
+  pointsDiscountAmount?: number
+  pointsEarned?: number
 }
 
 export interface SaleItemRecord {

@@ -31,6 +31,9 @@ function changeDefaultCashierMode(mode: DefaultCashierMode) {
 
 const ppnDefaultRate = ref<number>(11)
 const ppnAsCost = ref<boolean>(true)
+const memberDiscountPercent = ref<number>(0)
+const pointsEarnPerAmount = ref<number>(10000)
+const pointsRedeemValue = ref<number>(100)
 const loading = ref(false)
 const saving = ref(false)
 const rateInput = ref<HTMLInputElement | null>(null)
@@ -199,7 +202,7 @@ async function fetchSettings() {
   try {
     const { data, error } = await supabase
       .from('app_settings')
-      .select('id, ppn_default_rate, ppn_as_cost')
+      .select('id, ppn_default_rate, ppn_as_cost, member_discount_percent, points_earn_per_amount, points_redeem_value')
       .maybeSingle()
 
     if (error) {
@@ -209,6 +212,9 @@ async function fetchSettings() {
     if (data) {
       ppnDefaultRate.value = Number(data.ppn_default_rate ?? 11)
       ppnAsCost.value = Boolean(data.ppn_as_cost)
+      memberDiscountPercent.value = Number(data.member_discount_percent ?? 0)
+      pointsEarnPerAmount.value = Number(data.points_earn_per_amount ?? 10000)
+      pointsRedeemValue.value = Number(data.points_redeem_value ?? 100)
     }
   } catch {
     showToast('Gagal terhubung ke server saat memuat pengaturan.', 'error')
@@ -240,6 +246,9 @@ async function saveSettings() {
         owner_id: ownerId,
         ppn_default_rate: rate,
         ppn_as_cost: ppnAsCost.value,
+        member_discount_percent: Math.max(0, Math.min(100, Number(memberDiscountPercent.value || 0))),
+        points_earn_per_amount: Math.max(0, Number(pointsEarnPerAmount.value || 0)),
+        points_redeem_value: Math.max(0, Number(pointsRedeemValue.value || 0)),
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'owner_id' }
@@ -394,6 +403,46 @@ onMounted(async () => {
               </span>
             </span>
           </label>
+        </div>
+
+        <div class="space-y-3 rounded-md border border-emerald-200 bg-emerald-50/50 p-3.5">
+          <div class="text-sm font-bold text-emerald-950">Pengaturan Membership &amp; Poin</div>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-700">Diskon Member (%)</label>
+              <input
+                v-model.number="memberDiscountPercent"
+                type="number"
+                min="0"
+                max="100"
+                step="0.1"
+                class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+              />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700">Belanja per 1 Poin (Rp)</label>
+              <input
+                v-model.number="pointsEarnPerAmount"
+                type="number"
+                min="0"
+                step="500"
+                class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+              />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700">Nilai Tukar 1 Poin (Rp)</label>
+              <input
+                v-model.number="pointsRedeemValue"
+                type="number"
+                min="0"
+                step="10"
+                class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+              />
+            </div>
+          </div>
+          <p class="text-[11px] text-slate-600">
+            Contoh: Diskon 5%, belanja Rp 10.000 dapat 1 poin, 1 poin bernilai potongan Rp 100. Isi 0 jika ingin menonaktifkan salah satunya.
+          </p>
         </div>
 
         <div class="flex justify-end gap-2 pt-2">
@@ -551,6 +600,46 @@ onMounted(async () => {
               class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-right text-sm text-slate-900"
             />
           </div>
+        </div>
+
+        <div class="space-y-3 rounded-md border border-emerald-200 bg-emerald-50/50 p-3.5">
+          <div class="text-sm font-bold text-emerald-950">Pengaturan Membership &amp; Poin</div>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-700">Diskon Member (%)</label>
+              <input
+                v-model.number="memberDiscountPercent"
+                type="number"
+                min="0"
+                max="100"
+                step="0.1"
+                class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+              />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700">Belanja per 1 Poin (Rp)</label>
+              <input
+                v-model.number="pointsEarnPerAmount"
+                type="number"
+                min="0"
+                step="500"
+                class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+              />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700">Nilai Tukar 1 Poin (Rp)</label>
+              <input
+                v-model.number="pointsRedeemValue"
+                type="number"
+                min="0"
+                step="10"
+                class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+              />
+            </div>
+          </div>
+          <p class="text-[11px] text-slate-600">
+            Contoh: Diskon 5%, belanja Rp 10.000 dapat 1 poin, 1 poin bernilai potongan Rp 100. Isi 0 jika ingin menonaktifkan salah satunya.
+          </p>
         </div>
 
         <div class="flex justify-end gap-2 pt-2">

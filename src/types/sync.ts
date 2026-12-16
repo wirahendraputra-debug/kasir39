@@ -24,6 +24,12 @@ export interface PendingSaleRecord {
   change: number
   payment_method_code?: string
   payment_reference?: string
+  customer_id?: string | null
+  customer_name?: string
+  subtotal?: number
+  member_discount_amount?: number
+  points_redeemed?: number
+  points_discount_amount?: number
   status: PendingSaleStatus
   retry_count: number
   next_retry_at: number | null

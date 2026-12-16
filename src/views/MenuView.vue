@@ -130,6 +130,15 @@ const ALL_MENUS: MenuCard[] = [
     accent: 'bg-amber-100 text-amber-700',
     group: 'Master Data',
   },
+  {
+    to: '/pelanggan',
+    label: 'Pelanggan & Member',
+    description: 'Data pelanggan, member & poin belanja',
+    shortcutKey: '',
+    icon: 'shield',
+    accent: 'bg-teal-100 text-teal-700',
+    group: 'Master Data',
+  },
   // Logistik
   {
     to: '/barang-masuk',

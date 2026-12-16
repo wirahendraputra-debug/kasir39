@@ -122,6 +122,18 @@ function handlePrint() {
         <div class="my-1.5 border-t border-dashed border-black" />
 
         <div class="space-y-0.5">
+          <div v-if="receipt.customerName" class="flex justify-between">
+            <span>PELANGGAN</span>
+            <span>{{ receipt.customerName }}{{ receipt.memberCode ? ` (${receipt.memberCode})` : '' }}</span>
+          </div>
+          <div v-if="receipt.memberDiscountAmount && receipt.memberDiscountAmount > 0" class="flex justify-between">
+            <span>DISK. MEMBER</span>
+            <span>-{{ formatNumber(receipt.memberDiscountAmount) }}</span>
+          </div>
+          <div v-if="receipt.pointsDiscountAmount && receipt.pointsDiscountAmount > 0" class="flex justify-between">
+            <span>TUKAR POIN ({{ receipt.pointsRedeemed }})</span>
+            <span>-{{ formatNumber(receipt.pointsDiscountAmount) }}</span>
+          </div>
           <div class="flex justify-between font-bold">
             <span>TOTAL</span>
             <span>{{ formatNumber(receipt.total) }}</span>
@@ -141,6 +153,10 @@ function handlePrint() {
           <div v-if="receipt.paymentReference" class="flex justify-between">
             <span>REF</span>
             <span>{{ receipt.paymentReference }}</span>
+          </div>
+          <div v-if="receipt.pointsEarned && receipt.pointsEarned > 0" class="flex justify-between">
+            <span>POIN DIDAPAT</span>
+            <span>+{{ formatNumber(receipt.pointsEarned) }}</span>
           </div>
         </div>
 
@@ -219,6 +235,18 @@ function handlePrint() {
         <div style="border-top: 1px dashed #000; margin: 6px 0" />
 
         <div>
+          <div v-if="receipt.customerName" style="display: flex; justify-content: space-between">
+            <span>PELANGGAN</span>
+            <span>{{ receipt.customerName }}{{ receipt.memberCode ? ` (${receipt.memberCode})` : '' }}</span>
+          </div>
+          <div v-if="receipt.memberDiscountAmount && receipt.memberDiscountAmount > 0" style="display: flex; justify-content: space-between">
+            <span>DISK. MEMBER</span>
+            <span>-{{ formatNumber(receipt.memberDiscountAmount) }}</span>
+          </div>
+          <div v-if="receipt.pointsDiscountAmount && receipt.pointsDiscountAmount > 0" style="display: flex; justify-content: space-between">
+            <span>TUKAR POIN ({{ receipt.pointsRedeemed }})</span>
+            <span>-{{ formatNumber(receipt.pointsDiscountAmount) }}</span>
+          </div>
           <div style="display: flex; justify-content: space-between; font-weight: bold">
             <span>TOTAL</span>
             <span>{{ formatNumber(receipt.total) }}</span>
@@ -238,6 +266,10 @@ function handlePrint() {
           <div v-if="receipt.paymentReference" style="display: flex; justify-content: space-between">
             <span>REF</span>
             <span>{{ receipt.paymentReference }}</span>
+          </div>
+          <div v-if="receipt.pointsEarned && receipt.pointsEarned > 0" style="display: flex; justify-content: space-between">
+            <span>POIN DIDAPAT</span>
+            <span>+{{ formatNumber(receipt.pointsEarned) }}</span>
           </div>
         </div>
 

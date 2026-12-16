@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type { Category } from '@/types/category'
+import type { Customer } from '@/types/customer'
 import type { Product } from '@/types/product'
 import type { PaymentMethod } from '@/types/sale'
 import type { PendingSaleRecord } from '@/types/sync'
@@ -20,6 +21,7 @@ export interface OfflineMeta {
 class KasirOfflineDatabase extends Dexie {
   products!: EntityTable<OfflineProduct, 'id'>
   categories!: EntityTable<OfflineCategory, 'id'>
+  customers!: EntityTable<Customer, 'id'>
   payment_methods!: EntityTable<PaymentMethod, 'id'>
   pending_sales!: EntityTable<PendingSaleRecord, 'client_request_id'>
   meta!: EntityTable<OfflineMeta, 'key'>
@@ -53,6 +55,14 @@ class KasirOfflineDatabase extends Dexie {
             }
           })
       )
+    this.version(3).stores({
+      products: 'id, code, name, category_id, is_active, updated_at',
+      categories: 'id, name, is_active, updated_at',
+      customers: 'id, member_code, name, phone, is_member, is_active',
+      payment_methods: 'id, code, sort_order, is_active',
+      pending_sales: 'client_request_id, status, occurred_at',
+      meta: 'key',
+    })
   }
 }
 

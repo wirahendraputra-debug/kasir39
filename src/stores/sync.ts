@@ -159,6 +159,11 @@ export const useSyncStore = defineStore('sync', () => {
         p_change: Number(item.change),
         p_payment_method_code: item.payment_method_code || 'tunai',
         p_payment_reference: item.payment_reference || '',
+        p_customer_id: item.customer_id || null,
+        p_points_redeemed: Number(item.points_redeemed ?? 0),
+        p_member_discount_amount: Number(item.member_discount_amount ?? 0),
+        p_points_discount_amount: Number(item.points_discount_amount ?? 0),
+        p_subtotal: item.subtotal !== undefined ? Number(item.subtotal) : Number(item.total),
       })
 
       if (error) {

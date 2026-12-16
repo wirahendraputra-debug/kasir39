@@ -10,6 +10,7 @@ import {
 } from '@/lib/offlineDb'
 import { supabase } from '@/lib/supabase'
 import type { PaymentMethod, PaymentMethodKind } from '@/types/sale'
+import type { Customer } from '@/types/customer'
 import { fetchAllPages } from '@/utils/supabasePagination'
 
 const MASTER_PULL_INTERVAL_MS = 5 * 60 * 1000
@@ -212,6 +213,43 @@ export const useMasterSyncStore = defineStore('masterSync', () => {
     }
   }
 
+  async function pullCustomersAndMembershipSettings(): Promise<void> {
+    try {
+      const [custRows, settingsRes] = await Promise.all([
+        fetchAllPages<Customer>((from, to) =>
+          supabase
+            .from('customers')
+            .select('id, member_code, name, phone, address, is_member, points_balance, is_active, created_at, updated_at')
+            .order('name', { ascending: true })
+            .range(from, to)
+        ),
+        supabase
+          .from('app_settings')
+          .select('member_discount_percent, points_earn_per_amount, points_redeem_value')
+          .maybeSingle(),
+      ])
+
+      if (custRows.length > 0) {
+        await offlineDb.customers.bulkPut(
+          custRows.map((c) => ({
+            ...c,
+            points_balance: Number(c.points_balance ?? 0),
+          }))
+        )
+      }
+
+      if (settingsRes.data) {
+        await setMetaValue('membership_settings', {
+          member_discount_percent: Number(settingsRes.data.member_discount_percent ?? 0),
+          points_earn_per_amount: Number(settingsRes.data.points_earn_per_amount ?? 10000),
+          points_redeem_value: Number(settingsRes.data.points_redeem_value ?? 100),
+        })
+      }
+    } catch {
+      // Abaikan jika tabel customers belum dimigrasi
+    }
+  }
+
   async function executePull(): Promise<void> {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return
     pulling.value = true
@@ -220,6 +258,7 @@ export const useMasterSyncStore = defineStore('masterSync', () => {
       await pullCategories()
       await pullProducts()
       await pullPaymentMethods()
+      await pullCustomersAndMembershipSettings()
       lastPulledAt.value = new Date().toISOString()
     } catch (err) {
       lastError.value =
