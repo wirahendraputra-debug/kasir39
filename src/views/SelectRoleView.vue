@@ -34,12 +34,21 @@ const loadingUsers = ref(true)
 const verifying = ref(false)
 const errorMessage = ref('')
 
-// Popup buat akun Admin pertama kali (ketika outlet/email baru belum punya user)
+// Popup sambutan & buat akun Admin pertama kali (ketika outlet/email baru belum punya user)
+const welcomeModalOpen = ref(false)
 const firstAdminModalOpen = ref(false)
 const firstAdminName = ref('Admin')
 const firstAdminPin = ref('')
 const firstAdminError = ref('')
 const creatingFirstAdmin = ref(false)
+
+function proceedToFirstAdminSetup() {
+  welcomeModalOpen.value = false
+  firstAdminName.value = 'Admin'
+  firstAdminPin.value = ''
+  firstAdminError.value = ''
+  firstAdminModalOpen.value = true
+}
 
 const userSearchInput = ref<HTMLInputElement | null>(null)
 const pinInput = ref<HTMLInputElement | null>(null)
@@ -59,7 +68,11 @@ async function fetchUsers() {
   loadingUsers.value = true
   errorMessage.value = ''
   try {
-    await supabase.rpc('ensure_outlet_defaults')
+    try {
+      await supabase.rpc('ensure_outlet_defaults')
+    } catch {
+      // Tetap lanjutkan memuat daftar user walau ensure_outlet_defaults gagal
+    }
 
     const rows = await fetchAllPages<{
       id: string
@@ -97,10 +110,7 @@ async function fetchUsers() {
       await nextTick()
       pinInput.value?.focus()
     } else {
-      firstAdminName.value = 'Admin'
-      firstAdminPin.value = ''
-      firstAdminError.value = ''
-      firstAdminModalOpen.value = true
+      welcomeModalOpen.value = true
     }
   } catch {
     errorMessage.value = 'Gagal terhubung ke server. Periksa koneksi internet Anda.'
@@ -176,7 +186,7 @@ useKeyboardShortcuts([
     label: 'Cari User',
     allowInInput: true,
     handler: () => {
-      if (firstAdminModalOpen.value || versionModalOpen.value) return
+      if (welcomeModalOpen.value || firstAdminModalOpen.value || versionModalOpen.value) return
       userSearchInput.value?.focus()
       userSearchInput.value?.select()
     },
@@ -186,7 +196,7 @@ useKeyboardShortcuts([
     label: 'User Sebelumnya',
     allowInInput: true,
     handler: () => {
-      if (!firstAdminModalOpen.value && !versionModalOpen.value) moveSelection(-1)
+      if (!welcomeModalOpen.value && !firstAdminModalOpen.value && !versionModalOpen.value) moveSelection(-1)
     },
   },
   {
@@ -194,7 +204,7 @@ useKeyboardShortcuts([
     label: 'User Berikutnya',
     allowInInput: true,
     handler: () => {
-      if (!firstAdminModalOpen.value && !versionModalOpen.value) moveSelection(1)
+      if (!welcomeModalOpen.value && !firstAdminModalOpen.value && !versionModalOpen.value) moveSelection(1)
     },
   },
 ])
@@ -582,6 +592,40 @@ onMounted(() => {
         </span>
       </div>
     </div>
+
+    <BaseModal v-model="welcomeModalOpen" title="Selamat Datang di Pouchy POS" max-width="max-w-md">
+      <div class="space-y-4">
+        <div class="flex items-center gap-3 rounded-xl border border-teal-100 bg-teal-50/60 p-3.5">
+          <img
+            src="/pouchy-logo.png"
+            alt="Pouchy POS"
+            class="h-12 w-12 shrink-0 rounded-xl object-contain shadow-sm"
+          />
+          <div>
+            <div class="text-sm font-bold text-[#0a4c42]">Halo, Selamat Datang di Pouchy POS!</div>
+            <div class="text-xs text-teal-800">
+              Outlet: <strong>{{ authStore.user?.email }}</strong>
+            </div>
+          </div>
+        </div>
+
+        <p class="text-xs leading-relaxed text-slate-600">
+          Untuk login pertama kali pada akun/outlet ini, Anda perlu melakukan <strong>setup akun Admin</strong>
+          terlebih dahulu. Akun Admin ini nantinya dapat digunakan untuk mengelola produk, transaksi kasir, laporan, serta menambahkan user kasir lainnya.
+        </p>
+
+        <div class="flex justify-end gap-2 pt-1">
+          <button
+            type="button"
+            data-autofocus
+            class="w-full rounded-lg bg-[#0f766e] px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#0d655e]"
+            @click="proceedToFirstAdminSetup"
+          >
+            Lanjut Setup Akun Admin →
+          </button>
+        </div>
+      </div>
+    </BaseModal>
 
     <BaseModal v-model="firstAdminModalOpen" title="Buat Akun Admin Pertama" max-width="max-w-sm">
       <form class="space-y-3.5" @submit.prevent="createFirstAdminAccount">
