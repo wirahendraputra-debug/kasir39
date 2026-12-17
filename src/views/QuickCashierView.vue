@@ -15,6 +15,7 @@ import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { useToast } from '@/composables/useToast'
 import { getMetaValue, setMetaValue } from '@/lib/offlineDb'
+import { supabase } from '@/lib/supabase'
 import { useMasterSyncStore } from '@/stores/masterSync'
 import { useOutletStore } from '@/stores/outlet'
 import { useSyncStore } from '@/stores/sync'
@@ -65,6 +66,31 @@ const searchInput = ref<HTMLInputElement | null>(null)
 // Buffer angka untuk "angka lalu klik produk = qty"
 const qtyBuffer = ref('')
 let qtyBufferTimer: ReturnType<typeof setTimeout> | null = null
+
+// Mode Scan barcode (F3)
+const scanMode = ref(false)
+let scanBuffer = ''
+let scanBufferTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearScanBuffer() {
+  scanBuffer = ''
+  if (scanBufferTimer) {
+    clearTimeout(scanBufferTimer)
+    scanBufferTimer = null
+  }
+}
+
+function toggleScanMode() {
+  scanMode.value = !scanMode.value
+  clearQtyBuffer()
+  clearScanBuffer()
+  if (scanMode.value) {
+    nextTick(() => {
+      searchInput.value?.focus()
+      searchInput.value?.select()
+    })
+  }
+}
 
 const pendingQty = computed(() => {
   const n = Number(qtyBuffer.value)
@@ -417,12 +443,14 @@ async function saveCurrentCartToHold() {
     showToast('Keranjang masih kosong.', 'error')
     return
   }
-  const label = holdLabelInput.value.trim()
-  if (!label) {
-    showToast('Label pesanan wajib diisi (misal: Meja 4 atau B 1234 XY).', 'error')
-    holdLabelEl.value?.focus()
-    return
-  }
+  const rawLabel = holdLabelInput.value.trim()
+  const label =
+    rawLabel ||
+    `Order #${heldOrders.value.length + 1} (${new Date().toLocaleTimeString('id-ID', {
+      timeZone: 'Asia/Makassar',
+      hour: '2-digit',
+      minute: '2-digit',
+    })})`
 
   const entry: HeldOrder = {
     id: crypto.randomUUID(),
@@ -437,7 +465,15 @@ async function saveCurrentCartToHold() {
   cart.value = []
   holdLabelInput.value = ''
   holdModalOpen.value = false
-  showToast(`Pesanan "${label}" disimpan ke Hold.`, 'success')
+  showToast(`Pesanan "${label}" disimpan ke List Order.`, 'success')
+}
+
+async function quickSaveOrder() {
+  if (cart.value.length === 0) {
+    openHoldModal()
+    return
+  }
+  await saveCurrentCartToHold()
 }
 
 async function restoreHeldOrder(order: HeldOrder) {
@@ -467,10 +503,51 @@ async function restoreHeldOrder(order: HeldOrder) {
   showToast(`Pesanan "${order.label}" dimuat kembali ke keranjang.`, 'success')
 }
 
-async function deleteHeldOrder(orderId: string) {
-  heldOrders.value = heldOrders.value.filter((h) => h.id !== orderId)
-  await persistHeldOrders()
-  showToast('Pesanan Hold dihapus.', 'info')
+const deleteOrderPinModalOpen = ref(false)
+const pendingDeleteOrder = ref<HeldOrder | null>(null)
+const deleteOrderPinInput = ref('')
+const deleteOrderPinError = ref('')
+const verifyingDeleteOrderPin = ref(false)
+
+function requestDeleteHeldOrder(order: HeldOrder) {
+  pendingDeleteOrder.value = order
+  deleteOrderPinInput.value = ''
+  deleteOrderPinError.value = ''
+  deleteOrderPinModalOpen.value = true
+}
+
+async function confirmDeleteHeldOrder() {
+  if (verifyingDeleteOrderPin.value || !pendingDeleteOrder.value) return
+  const pin = deleteOrderPinInput.value.trim()
+  if (!pin) {
+    deleteOrderPinError.value = 'PIN Admin wajib diisi untuk menghapus pesanan.'
+    return
+  }
+  if (!isOnline.value) {
+    deleteOrderPinError.value = 'Verifikasi PIN membutuhkan koneksi internet.'
+    return
+  }
+  verifyingDeleteOrderPin.value = true
+  deleteOrderPinError.value = ''
+  try {
+    const { error } = await supabase.rpc('verify_admin_pin', { p_pin: pin })
+    if (error) {
+      deleteOrderPinError.value = error.message || 'PIN Admin salah.'
+      deleteOrderPinInput.value = ''
+      return
+    }
+    const targetId = pendingDeleteOrder.value.id
+    const targetLabel = pendingDeleteOrder.value.label
+    heldOrders.value = heldOrders.value.filter((h) => h.id !== targetId)
+    await persistHeldOrders()
+    deleteOrderPinModalOpen.value = false
+    pendingDeleteOrder.value = null
+    showToast(`Pesanan "${targetLabel}" dihapus dari List Order.`, 'info')
+  } catch {
+    deleteOrderPinError.value = 'Gagal memverifikasi PIN ke server.'
+  } finally {
+    verifyingDeleteOrderPin.value = false
+  }
 }
 
 function openManualItemModal() {
@@ -641,6 +718,35 @@ async function submitQuickPayment() {
   }
 }
 
+function processScannedCode(rawCode: string, fromSearchInput = false) {
+  const raw = rawCode.trim()
+  if (!raw) return
+  const q = raw.toLowerCase()
+  const exact = products.value.find((p) => p.code.trim().toLowerCase() === q)
+  if (exact) {
+    addProductToCart(exact)
+    if (fromSearchInput) {
+      searchQuery.value = ''
+    }
+    return
+  }
+  if (fromSearchInput && filteredProducts.value.length === 1) {
+    addProductToCart(filteredProducts.value[0])
+    searchQuery.value = ''
+    return
+  }
+  if (scanMode.value || !fromSearchInput) {
+    showToast(`Barang dengan kode "${raw}" tidak ditemukan.`, 'error')
+    if (fromSearchInput) {
+      searchInput.value?.select()
+    }
+  }
+}
+
+function handleSearchEnter() {
+  processScannedCode(searchQuery.value, true)
+}
+
 function handleDigitKeyForQty(event: KeyboardEvent) {
   if (
     editModalOpen.value ||
@@ -661,6 +767,29 @@ function handleDigitKeyForQty(event: KeyboardEvent) {
   ) {
     return
   }
+
+  // Jika Mode Scan aktif, tangkap input scanner global di luar input
+  if (scanMode.value) {
+    if (event.ctrlKey || event.altKey || event.metaKey) return
+    if (event.key === 'Enter') {
+      if (scanBuffer.trim().length > 0) {
+        event.preventDefault()
+        const code = scanBuffer.trim()
+        clearScanBuffer()
+        processScannedCode(code, false)
+      }
+      return
+    }
+    if (event.key.length === 1) {
+      scanBuffer += event.key
+      if (scanBufferTimer) clearTimeout(scanBufferTimer)
+      scanBufferTimer = setTimeout(() => {
+        scanBuffer = ''
+      }, 400)
+    }
+    return
+  }
+
   if (/^[0-9]$/.test(event.key) && !event.ctrlKey && !event.altKey && !event.metaKey) {
     if (qtyBuffer.value.length < 3) {
       qtyBuffer.value += event.key
@@ -693,8 +822,42 @@ useKeyboardShortcuts(
       },
     },
     {
+      key: 'F3',
+      label: 'Mode Scan',
+      allowInInput: true,
+      handler: () => {
+        if (
+          !editModalOpen.value &&
+          !payModalOpen.value &&
+          !receiptModalOpen.value &&
+          !holdModalOpen.value &&
+          !manualModalOpen.value &&
+          activeSession.value
+        ) {
+          toggleScanMode()
+        }
+      },
+    },
+    {
       key: 'F4',
-      label: 'Hold',
+      label: 'Simpan Order',
+      allowInInput: true,
+      handler: () => {
+        if (
+          !editModalOpen.value &&
+          !payModalOpen.value &&
+          !receiptModalOpen.value &&
+          !holdModalOpen.value &&
+          !manualModalOpen.value &&
+          activeSession.value
+        ) {
+          void quickSaveOrder()
+        }
+      },
+    },
+    {
+      key: 'F6',
+      label: 'List Order',
       allowInInput: true,
       handler: () => {
         if (
@@ -731,6 +894,10 @@ useKeyboardShortcuts(
       label: 'Reset',
       allowInInput: true,
       handler: () => {
+        if (deleteOrderPinModalOpen.value) {
+          deleteOrderPinModalOpen.value = false
+          return
+        }
         if (payModalOpen.value) {
           payModalOpen.value = false
           return
@@ -764,7 +931,9 @@ useKeyboardShortcuts(
   [
     { keys: 'Angka + Klik', label: 'Qty Cepat' },
     { keys: 'F2', label: 'Cari' },
-    { keys: 'F4', label: 'Hold' },
+    { keys: 'F3', label: 'Mode Scan' },
+    { keys: 'F4', label: 'Simpan' },
+    { keys: 'F6', label: 'List Order' },
     { keys: 'F8', label: 'Bayar' },
     { keys: 'Esc', label: 'Batal' },
   ]
@@ -829,6 +998,10 @@ onUnmounted(() => {
             step="100"
             class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-right text-lg font-bold text-slate-900"
           />
+          <div class="mt-1.5 flex items-center justify-between rounded-md bg-teal-50 px-3 py-1.5 text-xs">
+            <span class="text-teal-800">Nominal terbaca:</span>
+            <span class="font-bold text-teal-900">{{ formatCurrency(Number(openCash) || 0) }}</span>
+          </div>
         </div>
         <button
           type="submit"
@@ -852,10 +1025,32 @@ onUnmounted(() => {
             ref="searchInput"
             v-model="searchQuery"
             type="search"
-            placeholder="Cari nama produk / kode... (F2)"
-            class="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-teal-600 focus:outline-none"
+            :placeholder="
+              scanMode
+                ? 'MODE SCAN AKTIF: Scan barcode atau ketik kode lalu Enter... (F2)'
+                : 'Cari nama produk / scan kode + Enter... (F2)'
+            "
+            class="w-full rounded-lg bg-white px-3.5 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none"
+            :class="
+              scanMode
+                ? 'border-2 border-teal-600 ring-2 ring-teal-500/20'
+                : 'border border-slate-300 focus:border-teal-600'
+            "
+            @keydown.enter.prevent="handleSearchEnter"
           />
         </div>
+        <button
+          type="button"
+          class="shrink-0 rounded-lg border px-3 py-2 text-xs font-bold transition-colors"
+          :class="
+            scanMode
+              ? 'border-teal-700 bg-teal-700 text-white shadow-sm hover:bg-teal-800'
+              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+          "
+          @click="toggleScanMode"
+        >
+          {{ scanMode ? 'Mode Scan: ON (F3)' : 'Mode Scan (F3)' }}
+        </button>
         <div
           v-if="qtyBuffer"
           class="flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900"
@@ -1003,10 +1198,19 @@ onUnmounted(() => {
           </button>
           <button
             type="button"
-            class="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-            @click="openManualItemModal"
+            class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            @click="openHoldModal"
           >
-            + Item Manual
+            <svg class="h-3.5 w-3.5 text-teal-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 7h6m-6 4h6" />
+            </svg>
+            <span>List Order</span>
+            <span
+              v-if="heldOrders.length > 0"
+              class="rounded-full bg-teal-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white"
+            >
+              {{ heldOrders.length }}
+            </span>
           </button>
           <button
             v-if="cart.length > 0"
@@ -1109,15 +1313,23 @@ onUnmounted(() => {
         <div class="grid grid-cols-12 gap-2">
           <button
             type="button"
-            class="col-span-4 rounded-lg border border-slate-300 bg-white py-3 text-xs font-bold text-slate-800 hover:bg-slate-100"
-            @click="openHoldModal"
+            :disabled="cart.length === 0"
+            class="col-span-3 rounded-lg border border-teal-600 bg-teal-50 py-3 text-xs font-bold text-teal-900 hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-50"
+            @click="quickSaveOrder"
           >
-            Hold (F4){{ heldOrders.length > 0 ? ` (${heldOrders.length})` : '' }}
+            Simpan (F4)
+          </button>
+          <button
+            type="button"
+            class="col-span-4 rounded-lg border border-slate-300 bg-white py-3 text-xs font-bold text-slate-800 hover:bg-slate-100"
+            @click="openManualItemModal"
+          >
+            + Item Manual
           </button>
           <button
             type="button"
             :disabled="cart.length === 0"
-            class="col-span-8 rounded-lg bg-emerald-600 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+            class="col-span-5 rounded-lg bg-emerald-600 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
             @click="openPayModal"
           >
             Bayar (F8)
@@ -1245,6 +1457,10 @@ onUnmounted(() => {
               required
               class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-right text-2xl font-extrabold text-slate-900"
             />
+            <div class="mt-1.5 flex items-center justify-between rounded-md bg-teal-50 px-3 py-1 text-xs">
+              <span class="text-teal-800">Nominal dibayar:</span>
+              <span class="font-bold text-teal-900">{{ formatCurrency(Number(paidAmount) || 0) }}</span>
+            </div>
           </div>
 
           <div class="flex flex-wrap gap-1.5">
@@ -1320,44 +1536,18 @@ onUnmounted(() => {
       @reprint="handleReprintLastReceipt"
     />
 
-    <!-- Modal Hold Pesanan -->
-    <BaseModal v-model="holdModalOpen" title="Pesanan Sementara (Hold)" max-width="max-w-md">
+    <!-- Modal List Order -->
+    <BaseModal v-model="holdModalOpen" title="List Order" max-width="max-w-md">
       <div class="space-y-4">
-        <form
-          v-if="cart.length > 0"
-          class="space-y-2.5 rounded-lg border border-teal-200 bg-teal-50/60 p-3"
-          @submit.prevent="saveCurrentCartToHold"
-        >
-          <label for="qc-hold-label" class="block text-xs font-semibold text-slate-800">
-            Simpan Keranjang Saat Ini ({{ formatCurrency(totalBelanja) }})
-          </label>
-          <div class="flex gap-2">
-            <input
-              id="qc-hold-label"
-              ref="holdLabelEl"
-              v-model="holdLabelInput"
-              type="text"
-              placeholder="Label: misal Meja 4 / B 1234 XY"
-              class="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
-            />
-            <button
-              type="submit"
-              class="shrink-0 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"
-            >
-              Simpan Hold
-            </button>
-          </div>
-        </form>
-
         <div>
           <h3 class="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
-            Daftar Pesanan Hold ({{ heldOrders.length }})
+            Daftar List Order ({{ heldOrders.length }})
           </h3>
           <div
             v-if="heldOrders.length === 0"
             class="rounded-lg border border-dashed border-slate-300 py-6 text-center text-xs text-slate-500"
           >
-            Belum ada pesanan yang disimpan sementara.
+            Belum ada pesanan tersimpan di List Order.
           </div>
           <div v-else class="max-h-64 space-y-2 overflow-y-auto">
             <div
@@ -1383,7 +1573,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
-                  @click="deleteHeldOrder(order.id)"
+                  @click="requestDeleteHeldOrder(order)"
                 >
                   Hapus
                 </button>
@@ -1436,6 +1626,9 @@ onUnmounted(() => {
               required
               class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-right text-sm font-bold text-slate-900"
             />
+            <div class="mt-1 text-right text-[11px] font-semibold text-teal-700">
+              {{ formatCurrency(Number(manualPrice) || 0) }}
+            </div>
           </div>
           <div>
             <label for="qc-manual-qty" class="block text-xs font-semibold text-slate-700">
@@ -1479,6 +1672,58 @@ onUnmounted(() => {
             class="rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
           >
             Tambah (Enter)
+          </button>
+        </div>
+      </form>
+    </BaseModal>
+
+    <!-- Modal PIN Hapus List Order -->
+    <BaseModal v-model="deleteOrderPinModalOpen" title="Konfirmasi Hapus Order" max-width="max-w-sm">
+      <form class="space-y-3" @submit.prevent="confirmDeleteHeldOrder">
+        <p class="text-xs text-slate-600">
+          Masukkan <strong>PIN Admin</strong> untuk menghapus pesanan
+          <strong>{{ pendingDeleteOrder?.label }}</strong>
+          ({{ formatCurrency(pendingDeleteOrder?.total ?? 0) }}).
+        </p>
+
+        <div
+          v-if="deleteOrderPinError"
+          role="alert"
+          class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
+        >
+          {{ deleteOrderPinError }}
+        </div>
+
+        <div>
+          <label for="qc-delete-order-pin" class="block text-xs font-semibold text-slate-700">
+            PIN Admin <span class="text-red-600">*</span>
+          </label>
+          <input
+            id="qc-delete-order-pin"
+            v-model="deleteOrderPinInput"
+            data-autofocus
+            type="password"
+            inputmode="numeric"
+            autocomplete="off"
+            placeholder="Masukkan PIN Admin"
+            class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-center text-lg font-bold tracking-widest text-slate-900"
+          />
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            @click="deleteOrderPinModalOpen = false"
+          >
+            Batal (Esc)
+          </button>
+          <button
+            type="submit"
+            :disabled="verifyingDeleteOrderPin"
+            class="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+          >
+            {{ verifyingDeleteOrderPin ? 'Memverifikasi...' : 'Hapus Order (Enter)' }}
           </button>
         </div>
       </form>

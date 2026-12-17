@@ -97,6 +97,7 @@ const MENU_GROUPS: MenuGroupOption[] = [
       { path: '/role-akses', label: 'Role & Akses' },
       { path: '/profil-outlet', label: 'Profil Outlet' },
       { path: '/pengaturan', label: 'Pengaturan PPN & Member' },
+      { path: '/metode-pembayaran', label: 'Metode Pembayaran' },
       { path: '/pengaturan-printer', label: 'Pengaturan Printer' },
       { path: '/versi', label: 'Versi & Update' },
     ],

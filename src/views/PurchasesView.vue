@@ -1134,6 +1134,9 @@ onUnmounted(() => {
                   @focus="selectedDraftIndex = idx"
                   @keydown.enter.prevent="productSearchInput?.focus()"
                 />
+                <div class="mt-0.5 text-right text-[10px] font-semibold text-teal-700">
+                  {{ formatCurrency(Number(item.buyPrice) || 0) }}
+                </div>
               </td>
               <td class="px-3 py-2">
                 <div class="flex items-center gap-1">
@@ -1205,6 +1208,12 @@ onUnmounted(() => {
                   placeholder="0"
                   class="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-right text-sm text-slate-900 disabled:bg-slate-100"
                 />
+              </div>
+              <div
+                v-if="notaDiscountType === 'nominal' && Number(notaDiscountValue) > 0"
+                class="mt-1 text-right text-[11px] font-semibold text-teal-700"
+              >
+                {{ formatCurrency(Number(notaDiscountValue)) }}
               </div>
             </div>
 

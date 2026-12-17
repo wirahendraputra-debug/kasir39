@@ -333,6 +333,15 @@ const ALL_MENUS: MenuCard[] = [
     group: 'Setting',
   },
   {
+    to: '/metode-pembayaran',
+    label: 'Metode Pembayaran',
+    description: 'Kelola metode bayar kasir & mapping COA',
+    shortcutKey: '',
+    icon: 'cashier',
+    accent: 'bg-emerald-100 text-emerald-700',
+    group: 'Setting',
+  },
+  {
     to: '/pengaturan-printer',
     label: 'Pengaturan Printer',
     description: 'Printer struk Windows, lebar kertas & test print',

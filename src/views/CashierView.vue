@@ -2133,6 +2133,10 @@ onUnmounted(() => {
             required
             class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-right text-lg font-bold text-slate-900"
           />
+          <div class="mt-1.5 flex items-center justify-between rounded-md bg-teal-50 px-3 py-1.5 text-xs">
+            <span class="text-teal-800">Nominal terbaca:</span>
+            <span class="font-bold text-teal-900">{{ formatCurrency(Number(openCash) || 0) }}</span>
+          </div>
           <p class="mt-1 text-xs text-slate-500">
             Isi 0 jika tidak ada modal awal di laci. Tekan Enter untuk buka kasir.
           </p>
@@ -2562,6 +2566,10 @@ onUnmounted(() => {
               step="1"
               class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 text-right text-xl font-bold text-slate-900"
             />
+            <div class="mt-1.5 flex items-center justify-between rounded-md bg-teal-50 px-3 py-1 text-xs">
+              <span class="text-teal-800">Nominal dibayar:</span>
+              <span class="font-bold text-teal-900">{{ formatCurrency(Number(paidAmount) || 0) }}</span>
+            </div>
 
             <div class="mt-2 flex flex-wrap gap-1.5">
               <button
@@ -2798,6 +2806,10 @@ onUnmounted(() => {
             step="100"
             class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-right text-lg font-bold text-slate-900"
           />
+          <div class="mt-1.5 flex items-center justify-between rounded-md bg-teal-50 px-3 py-1.5 text-xs">
+            <span class="text-teal-800">Nominal terbaca:</span>
+            <span class="font-bold text-teal-900">{{ formatCurrency(Number(closingCashInput) || 0) }}</span>
+          </div>
         </div>
 
         <div class="flex justify-end gap-2 pt-2">
@@ -2856,6 +2868,10 @@ onUnmounted(() => {
             required
             class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-right text-lg font-bold text-slate-900"
           />
+          <div class="mt-1.5 flex items-center justify-between rounded-md bg-teal-50 px-3 py-1.5 text-xs">
+            <span class="text-teal-800">Nominal terbaca:</span>
+            <span class="font-bold text-teal-900">{{ formatCurrency(Number(editSessionCash) || 0) }}</span>
+          </div>
         </div>
 
         <div class="flex justify-end gap-2 pt-2">

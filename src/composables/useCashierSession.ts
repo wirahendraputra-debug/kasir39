@@ -83,16 +83,31 @@ export async function openNewCashierSession(
   openingCash: number
 ): Promise<{ session: CashierSession | null; error: string }> {
   try {
-    const { data, error } = await supabase.rpc('open_cashier_session', {
-      p_transaction_date: transactionDate,
-      p_opening_cash: openingCash,
-    })
+    // Cek dulu apakah user sudah punya sesi open agar tidak dobel
+    const { data: existingList } = await supabase
+      .from('cashier_sessions')
+      .select('id, user_id, transaction_date, opening_cash, closing_cash, status, opened_at, closed_at')
+      .eq('status', 'open')
+      .order('opened_at', { ascending: false })
+      .limit(1)
 
-    if (error) {
-      return { session: null, error: error.message || 'Gagal membuka kasir.' }
+    let row = existingList?.[0] ?? null
+    if (!row) {
+      const { data, error } = await supabase
+        .from('cashier_sessions')
+        .insert({
+          transaction_date: transactionDate,
+          opening_cash: openingCash,
+          status: 'open',
+        })
+        .select('id, user_id, transaction_date, opening_cash, closing_cash, status, opened_at, closed_at')
+        .single()
+
+      if (error || !data) {
+        return { session: null, error: error?.message || 'Gagal membuka kasir.' }
+      }
+      row = data
     }
-
-    const row = Array.isArray(data) ? data[0] : data
     if (!row) {
       return { session: null, error: 'Gagal membaca data sesi kasir.' }
     }

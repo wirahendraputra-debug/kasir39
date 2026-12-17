@@ -710,6 +710,9 @@ onMounted(async () => {
             class="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-right text-sm font-bold text-slate-900"
             @keydown.enter.prevent="allocateAutoFromOldest"
           />
+          <div class="mt-1 text-right text-[11px] font-semibold text-teal-700">
+            {{ formatCurrency(Number(targetPayAmount) || 0) }}
+          </div>
         </div>
 
         <button

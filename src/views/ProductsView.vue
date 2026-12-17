@@ -940,6 +940,9 @@ onUnmounted(() => {
               class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
               @keydown.enter.prevent="sellPriceInput?.focus()"
             />
+            <div class="mt-1 text-[11px] font-semibold text-teal-700">
+              {{ formatCurrency(Number(formBuyPrice) || 0) }}
+            </div>
           </div>
 
           <div>
@@ -956,6 +959,9 @@ onUnmounted(() => {
               class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
               @keydown.enter.prevent="minStockInput?.focus()"
             />
+            <div class="mt-1 text-[11px] font-semibold text-teal-700">
+              {{ formatCurrency(Number(formSellPrice) || 0) }}
+            </div>
           </div>
 
           <div>
@@ -1076,6 +1082,12 @@ onUnmounted(() => {
                   placeholder="Harga (opsional)"
                   class="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900"
                 />
+                <div
+                  v-if="Number(conv.sell_price) > 0"
+                  class="mt-0.5 text-right text-[10px] font-semibold text-teal-700"
+                >
+                  {{ formatCurrency(Number(conv.sell_price)) }}
+                </div>
               </div>
               <div class="col-span-2 text-right">
                 <button

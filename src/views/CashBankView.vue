@@ -847,6 +847,9 @@ onMounted(async () => {
                   step="1"
                   class="w-full rounded border border-slate-300 px-2 py-1 text-right text-sm tabular-nums"
                 />
+                <div class="mt-0.5 text-right text-[10px] font-semibold text-teal-700">
+                  {{ formatCurrency(Number(line.amount) || 0) }}
+                </div>
               </td>
               <td class="px-3 py-2">
                 <input
@@ -942,6 +945,9 @@ onMounted(async () => {
             step="1"
             class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-right text-sm font-bold text-slate-900"
           />
+          <div class="mt-1 text-right text-[11px] font-semibold text-teal-700">
+            {{ formatCurrency(Number(tfAmount) || 0) }}
+          </div>
         </div>
 
         <div>
@@ -954,6 +960,9 @@ onMounted(async () => {
             step="1"
             class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-right text-sm text-slate-900"
           />
+          <div v-if="Number(tfFee) > 0" class="mt-1 text-right text-[11px] font-semibold text-teal-700">
+            {{ formatCurrency(Number(tfFee) || 0) }}
+          </div>
         </div>
 
         <div>

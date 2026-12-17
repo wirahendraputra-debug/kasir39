@@ -34,6 +34,7 @@ import RolesView from '@/views/RolesView.vue'
 import AppVersionView from '@/views/AppVersionView.vue'
 import OutletProfileView from '@/views/OutletProfileView.vue'
 import SettingsView from '@/views/SettingsView.vue'
+import PaymentMethodsView from '@/views/PaymentMethodsView.vue'
 import PrinterSettingsView from '@/views/PrinterSettingsView.vue'
 import SyncQueueView from '@/views/SyncQueueView.vue'
 import PlaceholderView from '@/views/PlaceholderView.vue'
@@ -257,6 +258,12 @@ const router = createRouter({
       name: 'pengaturan',
       component: SettingsView,
       meta: { title: 'Pengaturan PPN' },
+    },
+    {
+      path: '/metode-pembayaran',
+      name: 'metode-pembayaran',
+      component: PaymentMethodsView,
+      meta: { title: 'Metode Pembayaran' },
     },
     {
       path: '/pengaturan-printer',

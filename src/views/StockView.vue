@@ -579,6 +579,9 @@ onMounted(async () => {
             step="1"
             class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-right text-sm text-slate-900"
           />
+          <div class="mt-1 text-right text-[11px] font-semibold text-teal-700">
+            {{ formatRupiah(Number(formUnitCost) || 0) }}
+          </div>
         </div>
 
         <div v-if="stockDiff < 0">

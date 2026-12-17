@@ -1079,6 +1079,9 @@ onMounted(fetchState)
             step="100"
             class="w-full rounded-md border border-slate-300 px-3 py-2 text-right font-mono text-sm focus:border-emerald-500 focus:outline-none"
           />
+          <div class="mt-1 text-right text-[11px] font-semibold text-teal-700">
+            {{ formatRupiah(Number(payableTotal) || 0) }}
+          </div>
         </div>
         <div class="flex justify-end gap-2 pt-2">
           <button
