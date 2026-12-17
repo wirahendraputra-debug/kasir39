@@ -28,36 +28,82 @@ interface AppUserRow {
   role_type?: 'admin' | 'cashier'
 }
 
-const MENU_OPTIONS = [
-  { path: '/', label: 'Kasir' },
-  { path: '/kategori', label: 'Kategori' },
-  { path: '/produk', label: 'Produk' },
-  { path: '/satuan', label: 'Satuan' },
-  { path: '/supplier', label: 'Supplier' },
-  { path: '/pelanggan', label: 'Pelanggan & Member' },
-  { path: '/barang-masuk', label: 'Barang Masuk' },
-  { path: '/hutang', label: 'Hutang Supplier' },
-  { path: '/bayar-hutang', label: 'Bayar Hutang' },
-  { path: '/riwayat-pembayaran', label: 'Riwayat Pembayaran' },
-  { path: '/coa', label: 'Daftar Akun (COA)' },
-  { path: '/pengaturan-akuntansi', label: 'Pengaturan Akuntansi' },
-  { path: '/jurnal-umum', label: 'Jurnal Umum' },
-  { path: '/jurnal-manual', label: 'Jurnal Manual' },
-  { path: '/buku-besar', label: 'Buku Besar' },
-  { path: '/kas-bank', label: 'Kas & Bank' },
-  { path: '/saldo-awal', label: 'Saldo Awal' },
-  { path: '/posting-ulang', label: 'Posting Ulang' },
-  { path: '/pemeriksaan-akuntansi', label: 'Pemeriksaan Akuntansi' },
-  { path: '/laporan-keuangan', label: 'Laporan Keuangan' },
-  { path: '/tutup-buku', label: 'Tutup Buku' },
-  { path: '/nilai-persediaan', label: 'Nilai Persediaan' },
-  { path: '/stok', label: 'Stok' },
-  { path: '/laporan', label: 'Laporan' },
-  { path: '/riwayat', label: 'Riwayat Transaksi' },
-  { path: '/role-akses', label: 'Role & Akses' },
-  { path: '/profil-outlet', label: 'Profil Outlet' },
-  { path: '/pengaturan', label: 'Pengaturan PPN' },
+interface MenuOptionItem {
+  path: string
+  label: string
+}
+
+interface MenuGroupOption {
+  group: string
+  items: MenuOptionItem[]
+}
+
+const MENU_GROUPS: MenuGroupOption[] = [
+  {
+    group: 'Transaction',
+    items: [
+      { path: '/', label: 'Kasir Retail' },
+      { path: '/kasir-cepat', label: 'Kasir Cepat' },
+      { path: '/riwayat', label: 'Riwayat Transaksi' },
+      { path: '/antrean-sync', label: 'Antrean Sync' },
+    ],
+  },
+  {
+    group: 'Master Data',
+    items: [
+      { path: '/kategori', label: 'Kategori' },
+      { path: '/produk', label: 'Produk Retail' },
+      { path: '/produk-service', label: 'Produk Service' },
+      { path: '/produk-normal', label: 'Produk Normal' },
+      { path: '/satuan', label: 'Satuan' },
+      { path: '/supplier', label: 'Supplier' },
+      { path: '/pelanggan', label: 'Pelanggan & Member' },
+    ],
+  },
+  {
+    group: 'Logistik',
+    items: [
+      { path: '/barang-masuk', label: 'Barang Masuk' },
+      { path: '/stok', label: 'Stok' },
+      { path: '/nilai-persediaan', label: 'Nilai Persediaan' },
+    ],
+  },
+  {
+    group: 'Accounting',
+    items: [
+      { path: '/hutang', label: 'Hutang Supplier' },
+      { path: '/bayar-hutang', label: 'Bayar Hutang' },
+      { path: '/riwayat-pembayaran', label: 'Riwayat Pembayaran' },
+      { path: '/coa', label: 'Daftar Akun (COA)' },
+      { path: '/pengaturan-akuntansi', label: 'Pengaturan Akuntansi' },
+      { path: '/jurnal-umum', label: 'Jurnal Umum' },
+      { path: '/jurnal-manual', label: 'Jurnal Manual' },
+      { path: '/buku-besar', label: 'Buku Besar' },
+      { path: '/kas-bank', label: 'Kas & Bank' },
+      { path: '/saldo-awal', label: 'Saldo Awal' },
+      { path: '/posting-ulang', label: 'Posting Ulang' },
+      { path: '/pemeriksaan-akuntansi', label: 'Pemeriksaan Akuntansi' },
+      { path: '/laporan-keuangan', label: 'Laporan Keuangan' },
+      { path: '/tutup-buku', label: 'Tutup Buku' },
+    ],
+  },
+  {
+    group: 'Report',
+    items: [{ path: '/laporan', label: 'Laporan' }],
+  },
+  {
+    group: 'Setting',
+    items: [
+      { path: '/role-akses', label: 'Role & Akses' },
+      { path: '/profil-outlet', label: 'Profil Outlet' },
+      { path: '/pengaturan', label: 'Pengaturan PPN & Member' },
+      { path: '/pengaturan-printer', label: 'Pengaturan Printer' },
+      { path: '/versi', label: 'Versi & Update' },
+    ],
+  },
 ]
+
+const MENU_OPTIONS: MenuOptionItem[] = MENU_GROUPS.flatMap((g) => g.items)
 
 const roleColumns: TableColumn[] = [
   { key: 'name', label: 'Nama Role' },
@@ -239,6 +285,24 @@ function toggleMenuPath(path: string) {
   const idx = roleFormMenus.value.indexOf(path)
   if (idx >= 0) roleFormMenus.value.splice(idx, 1)
   else roleFormMenus.value.push(path)
+}
+
+function isGroupAllSelected(group: MenuGroupOption): boolean {
+  return group.items.every((item) => roleFormMenus.value.includes(item.path))
+}
+
+function toggleMenuGroup(group: MenuGroupOption) {
+  const allSelected = isGroupAllSelected(group)
+  if (allSelected) {
+    const groupPaths = new Set(group.items.map((i) => i.path))
+    roleFormMenus.value = roleFormMenus.value.filter((p) => !groupPaths.has(p))
+  } else {
+    for (const item of group.items) {
+      if (!roleFormMenus.value.includes(item.path)) {
+        roleFormMenus.value.push(item.path)
+      }
+    }
+  }
 }
 
 async function saveRole() {
@@ -577,7 +641,7 @@ onMounted(() => {
               : 'bg-teal-100 text-teal-800'
           "
         >
-          {{ row.role_type === 'admin' ? 'Admin' : 'Kasir' }}
+          {{ row.role_type === 'admin' ? 'Admin' : 'Custom' }}
         </span>
       </template>
       <template #cell-allowed_menus="{ row }">
@@ -708,27 +772,50 @@ onMounted(() => {
             v-model="roleFormType"
             class="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
           >
-            <option value="cashier">Kasir / Terbatas</option>
+            <option value="cashier">Custom (Pilih Menu)</option>
             <option value="admin">Admin (Semua Menu)</option>
           </select>
         </div>
 
         <div v-if="roleFormType !== 'admin'" class="space-y-2">
-          <span class="block text-xs font-semibold text-slate-700">Hak Akses Menu</span>
-          <div class="grid max-h-52 grid-cols-2 gap-1.5 overflow-y-auto rounded border border-slate-200 p-2.5">
-            <label
-              v-for="m in MENU_OPTIONS"
-              :key="m.path"
-              class="flex cursor-pointer items-center gap-2 text-xs text-slate-700"
+          <div class="flex items-center justify-between">
+            <span class="block text-xs font-semibold text-slate-700">Hak Akses Menu per Modul</span>
+            <span class="text-[11px] text-slate-500">{{ roleFormMenus.length }} menu dipilih</span>
+          </div>
+          <div class="max-h-72 space-y-2.5 overflow-y-auto rounded-md border border-slate-200 bg-slate-50/50 p-2.5">
+            <div
+              v-for="grp in MENU_GROUPS"
+              :key="grp.group"
+              class="rounded border border-slate-200 bg-white p-2.5"
             >
-              <input
-                type="checkbox"
-                :checked="roleFormMenus.includes(m.path)"
-                class="rounded border-slate-300"
-                @change="toggleMenuPath(m.path)"
-              />
-              <span>{{ m.label }}</span>
-            </label>
+              <div class="mb-2 flex items-center justify-between border-b border-slate-100 pb-1.5">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-teal-800">
+                  {{ grp.group }}
+                </span>
+                <button
+                  type="button"
+                  class="text-[11px] font-semibold text-teal-700 hover:text-teal-900 hover:underline"
+                  @click="toggleMenuGroup(grp)"
+                >
+                  {{ isGroupAllSelected(grp) ? 'Kosongkan' : 'Pilih Semua' }}
+                </button>
+              </div>
+              <div class="grid grid-cols-2 gap-x-3 gap-y-1.5">
+                <label
+                  v-for="m in grp.items"
+                  :key="m.path"
+                  class="flex cursor-pointer items-center gap-2 text-xs text-slate-700"
+                >
+                  <input
+                    type="checkbox"
+                    :checked="roleFormMenus.includes(m.path)"
+                    class="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                    @change="toggleMenuPath(m.path)"
+                  />
+                  <span>{{ m.label }}</span>
+                </label>
+              </div>
+            </div>
           </div>
 
           <label class="flex cursor-pointer items-center gap-2 pt-1 text-xs font-medium text-slate-800">
@@ -783,7 +870,7 @@ onMounted(() => {
           >
             <option value="">-- Pilih Role --</option>
             <option v-for="r in activeRoles" :key="r.id" :value="r.id">
-              {{ r.name }} ({{ r.role_type === 'admin' ? 'Admin' : 'Kasir' }})
+              {{ r.name }} ({{ r.role_type === 'admin' ? 'Admin' : 'Custom' }})
             </option>
           </select>
         </div>
