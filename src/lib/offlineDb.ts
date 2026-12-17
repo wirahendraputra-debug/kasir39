@@ -142,3 +142,46 @@ export async function nextLocalReceiptNumber(date = new Date()): Promise<string>
 
   return `PC1-${ymd}-${String(nextSeq).padStart(4, '0')}`
 }
+
+const LAST_OWNER_ID_META_KEY = 'last_outlet_owner_id'
+
+/**
+ * Memastikan cache lokal (produk, kategori, satuan, metode bayar, pelanggan)
+ * terisolasi per akun/outlet Supabase. Jika user berganti akun di perangkat yang sama,
+ * cache master milik akun sebelumnya dibersihkan agar tidak tercampur.
+ */
+export async function ensureOutletCacheIsolation(ownerId: string | null | undefined): Promise<boolean> {
+  if (!ownerId) return false
+  try {
+    await offlineDb.open()
+    const row = await offlineDb.meta.get(LAST_OWNER_ID_META_KEY)
+    const prevOwnerId = typeof row?.value === 'string' ? row.value : null
+    if (prevOwnerId === ownerId) {
+      return false
+    }
+
+    await offlineDb.transaction(
+      'rw',
+      [
+        offlineDb.categories,
+        offlineDb.products,
+        offlineDb.payment_methods,
+        offlineDb.customers,
+        offlineDb.meta,
+      ],
+      async () => {
+        await Promise.all([
+          offlineDb.categories.clear(),
+          offlineDb.products.clear(),
+          offlineDb.payment_methods.clear(),
+          offlineDb.customers.clear(),
+          offlineDb.meta.clear(),
+        ])
+        await offlineDb.meta.put({ key: LAST_OWNER_ID_META_KEY, value: ownerId })
+      }
+    )
+    return true
+  } catch {
+    return false
+  }
+}

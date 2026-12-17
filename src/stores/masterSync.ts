@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useToast } from '@/composables/useToast'
 import {
+  ensureOutletCacheIsolation,
   getMetaValue,
   offlineDb,
   setMetaValue,
@@ -205,6 +206,7 @@ export const useMasterSyncStore = defineStore('masterSync', () => {
         created_at: String(row.created_at),
         updated_at: row.updated_at ? String(row.updated_at) : String(row.created_at),
       }))
+      await offlineDb.payment_methods.clear()
       if (mapped.length > 0) {
         await offlineDb.payment_methods.bulkPut(mapped)
       }
@@ -255,6 +257,8 @@ export const useMasterSyncStore = defineStore('masterSync', () => {
     pulling.value = true
     lastError.value = ''
     try {
+      const { data: userData } = await supabase.auth.getUser()
+      await ensureOutletCacheIsolation(userData.user?.id)
       await pullCategories()
       await pullProducts()
       await pullPaymentMethods()

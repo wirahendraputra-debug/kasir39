@@ -7,6 +7,7 @@ import { useOnlineStatus } from '@/composables/useOnlineStatus'
 import { useToast } from '@/composables/useToast'
 import {
   ensureOfflineStorageReady,
+  ensureOutletCacheIsolation,
   getMetaValue,
   nextLocalReceiptNumber,
   offlineDb,
@@ -2052,6 +2053,7 @@ onMounted(async () => {
     return
   }
 
+  await ensureOutletCacheIsolation(authStore.user?.id)
   const localCount = await offlineDb.products.count()
   if (localCount === 0 && isOnline.value) {
     await masterSyncStore.pullMasterData()

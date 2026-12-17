@@ -4,6 +4,7 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { useOutletStore } from '@/stores/outlet'
 import { useDevice } from '@/composables/useDevice'
+import { ensureOutletCacheIsolation } from '@/lib/offlineDb'
 
 export interface ActiveRole {
   user_id?: string
@@ -116,6 +117,7 @@ export const useAuthStore = defineStore('auth', () => {
         if (data.session) {
           session.value = data.session
           activeRole.value = loadStoredRole(data.session.user.id)
+          await ensureOutletCacheIsolation(data.session.user.id)
         } else if (typeof navigator === 'undefined' || navigator.onLine) {
           session.value = null
           setActiveRole(null)
@@ -172,6 +174,7 @@ export const useAuthStore = defineStore('auth', () => {
       session.value = data.session
       setActiveRole(null)
       useOutletStore().resetProfile()
+      await ensureOutletCacheIsolation(data.session?.user?.id)
       return true
     } catch {
       errorMessage.value = 'Gagal terhubung ke server. Periksa koneksi internet Anda.'

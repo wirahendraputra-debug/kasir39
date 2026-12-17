@@ -81,6 +81,7 @@ async function fetchData() {
       updated_at: row.updated_at ? String(row.updated_at) : String(row.created_at),
     }))
     paymentMethods.value = mappedPm
+    await offlineDb.payment_methods.clear().catch(() => {})
     if (mappedPm.length > 0) {
       await offlineDb.payment_methods.bulkPut(mappedPm).catch(() => {})
     }
