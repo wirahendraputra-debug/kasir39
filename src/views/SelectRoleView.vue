@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import BaseModal from '@/components/BaseModal.vue'
+import { useAppUpdate } from '@/composables/useAppUpdate'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
+import { useToast } from '@/composables/useToast'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore, type ActiveRole } from '@/stores/auth'
 import { fetchAllPages } from '@/utils/supabasePagination'
@@ -16,6 +19,11 @@ interface UserAccessOption {
 
 const router = useRouter()
 const authStore = useAuthStore()
+const { showToast } = useToast()
+const { checking, updating, availableVersion, checkForUpdate, applyUpdate } = useAppUpdate()
+const appVersion = __APP_VERSION__
+const versionModalOpen = ref(false)
+const versionHasUpdate = ref(false)
 
 const users = ref<UserAccessOption[]>([])
 const userQuery = ref('')
@@ -25,6 +33,13 @@ const showPin = ref(false)
 const loadingUsers = ref(true)
 const verifying = ref(false)
 const errorMessage = ref('')
+
+// Popup buat akun Admin pertama kali (ketika outlet/email baru belum punya user)
+const firstAdminModalOpen = ref(false)
+const firstAdminName = ref('Admin')
+const firstAdminPin = ref('')
+const firstAdminError = ref('')
+const creatingFirstAdmin = ref(false)
 
 const userSearchInput = ref<HTMLInputElement | null>(null)
 const pinInput = ref<HTMLInputElement | null>(null)
@@ -81,6 +96,11 @@ async function fetchUsers() {
       selectedUserId.value = kasir?.id ?? users.value[0].id
       await nextTick()
       pinInput.value?.focus()
+    } else {
+      firstAdminName.value = 'Admin'
+      firstAdminPin.value = ''
+      firstAdminError.value = ''
+      firstAdminModalOpen.value = true
     }
   } catch {
     errorMessage.value = 'Gagal terhubung ke server. Periksa koneksi internet Anda.'
@@ -156,6 +176,7 @@ useKeyboardShortcuts([
     label: 'Cari User',
     allowInInput: true,
     handler: () => {
+      if (firstAdminModalOpen.value || versionModalOpen.value) return
       userSearchInput.value?.focus()
       userSearchInput.value?.select()
     },
@@ -164,13 +185,17 @@ useKeyboardShortcuts([
     key: 'ArrowUp',
     label: 'User Sebelumnya',
     allowInInput: true,
-    handler: () => moveSelection(-1),
+    handler: () => {
+      if (!firstAdminModalOpen.value && !versionModalOpen.value) moveSelection(-1)
+    },
   },
   {
     key: 'ArrowDown',
     label: 'User Berikutnya',
     allowInInput: true,
-    handler: () => moveSelection(1),
+    handler: () => {
+      if (!firstAdminModalOpen.value && !versionModalOpen.value) moveSelection(1)
+    },
   },
 ])
 
@@ -213,6 +238,146 @@ async function handleVerifyPin() {
   }
 }
 
+async function createFirstAdminAccount() {
+  if (creatingFirstAdmin.value) return
+  const cleanName = firstAdminName.value.trim()
+  const cleanPin = firstAdminPin.value.trim()
+
+  if (!cleanName) {
+    firstAdminError.value = 'Nama admin wajib diisi.'
+    return
+  }
+  if (!/^\d{4,12}$/.test(cleanPin)) {
+    firstAdminError.value = 'PIN harus berupa 4 sampai 12 digit angka.'
+    return
+  }
+
+  creatingFirstAdmin.value = true
+  firstAdminError.value = ''
+  try {
+    let adminRoleId: string | null = null
+    const { data: existingRole } = await supabase
+      .from('app_roles')
+      .select('id')
+      .eq('role_type', 'admin')
+      .eq('is_active', true)
+      .limit(1)
+      .maybeSingle()
+
+    if (existingRole?.id) {
+      adminRoleId = String(existingRole.id)
+    } else {
+      const allMenus = [
+        '/',
+        '/kasir-cepat',
+        '/riwayat',
+        '/antrean-sync',
+        '/kategori',
+        '/produk',
+        '/produk-service',
+        '/produk-normal',
+        '/satuan',
+        '/supplier',
+        '/pelanggan',
+        '/barang-masuk',
+        '/stok',
+        '/nilai-persediaan',
+        '/hutang',
+        '/bayar-hutang',
+        '/riwayat-pembayaran',
+        '/coa',
+        '/pengaturan-akuntansi',
+        '/jurnal-umum',
+        '/jurnal-manual',
+        '/buku-besar',
+        '/kas-bank',
+        '/saldo-awal',
+        '/posting-ulang',
+        '/pemeriksaan-akuntansi',
+        '/laporan-keuangan',
+        '/tutup-buku',
+        '/laporan',
+        '/role-akses',
+        '/profil-outlet',
+        '/pengaturan',
+        '/metode-pembayaran',
+        '/pengaturan-printer',
+        '/versi',
+      ]
+      const { data: createdRole, error: roleErr } = await supabase
+        .from('app_roles')
+        .insert({
+          name: 'Admin',
+          role_type: 'admin',
+          allowed_menus: allMenus,
+          can_void_sale: true,
+          is_active: true,
+        })
+        .select('id')
+        .single()
+
+      if (roleErr || !createdRole) {
+        firstAdminError.value = roleErr?.message || 'Gagal membuat role Admin.'
+        return
+      }
+      adminRoleId = String(createdRole.id)
+    }
+
+    const { data: newUser, error: userErr } = await supabase
+      .from('app_users')
+      .insert({
+        name: cleanName,
+        pin_code: cleanPin,
+        role_id: adminRoleId,
+        is_active: true,
+      })
+      .select('id')
+      .single()
+
+    if (userErr || !newUser) {
+      firstAdminError.value = userErr?.message || 'Gagal membuat akun Admin pertama.'
+      return
+    }
+
+    const { data: verifiedRole, error: verifyErr } = await supabase.rpc('verify_user_pin', {
+      p_user_id: newUser.id,
+      p_pin: cleanPin,
+    })
+
+    if (verifyErr || !verifiedRole) {
+      firstAdminModalOpen.value = false
+      await fetchUsers()
+      return
+    }
+
+    authStore.setActiveRole(verifiedRole as ActiveRole)
+    firstAdminModalOpen.value = false
+    await router.replace(authStore.getDefaultRoute())
+  } catch {
+    firstAdminError.value = 'Gagal terhubung ke server saat membuat akun Admin.'
+  } finally {
+    creatingFirstAdmin.value = false
+  }
+}
+
+async function handleCheckVersion() {
+  try {
+    const hasUpdate = await checkForUpdate()
+    versionHasUpdate.value = hasUpdate
+    versionModalOpen.value = true
+  } catch {
+    showToast('Gagal memeriksa pembaruan. Periksa koneksi internet Anda.', 'error')
+  }
+}
+
+async function handleApplyVersionUpdate() {
+  try {
+    await applyUpdate()
+  } catch {
+    showToast('Gagal mengunduh/memasang pembaruan.', 'error')
+  }
+}
+
 async function handleLogout() {
   await authStore.signOut()
   await router.replace('/login')
@@ -242,13 +407,23 @@ onMounted(() => {
           </div>
         </div>
 
-        <button
-          type="button"
-          class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-          @click="handleLogout"
-        >
-          Keluar Akun
-        </button>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            :disabled="checking"
+            class="rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-60"
+            @click="handleCheckVersion"
+          >
+            {{ checking ? 'Memeriksa...' : `Cek Versi (v${appVersion})` }}
+          </button>
+          <button
+            type="button"
+            class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            @click="handleLogout"
+          >
+            Keluar Akun
+          </button>
+        </div>
       </div>
 
       <div
@@ -305,9 +480,17 @@ onMounted(() => {
 
             <div
               v-if="filteredUsers.length === 0"
-              class="py-8 text-center text-xs text-slate-400"
+              class="flex h-full flex-col items-center justify-center gap-2 py-8 text-center text-xs text-slate-500"
             >
-              User tidak ditemukan.
+              <span>{{ users.length === 0 ? 'Belum ada user akses di outlet ini.' : 'User tidak ditemukan.' }}</span>
+              <button
+                v-if="users.length === 0 && !loadingUsers"
+                type="button"
+                class="rounded-lg bg-[#0f766e] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0d655e]"
+                @click="firstAdminModalOpen = true"
+              >
+                + Buat Akun Admin Pertama
+              </button>
             </div>
           </div>
         </div>
@@ -399,5 +582,107 @@ onMounted(() => {
         </span>
       </div>
     </div>
+
+    <BaseModal v-model="firstAdminModalOpen" title="Buat Akun Admin Pertama" max-width="max-w-sm">
+      <form class="space-y-3.5" @submit.prevent="createFirstAdminAccount">
+        <p class="text-xs text-slate-600">
+          Email/outlet ini belum memiliki user akses. Buat akun <strong>Admin</strong> pertama kali untuk mulai menggunakan aplikasi.
+        </p>
+
+        <div
+          v-if="firstAdminError"
+          role="alert"
+          class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
+        >
+          {{ firstAdminError }}
+        </div>
+
+        <div>
+          <label for="first-admin-name" class="block text-xs font-semibold text-slate-700">
+            Nama Admin <span class="text-red-600">*</span>
+          </label>
+          <input
+            id="first-admin-name"
+            v-model="firstAdminName"
+            data-autofocus
+            type="text"
+            placeholder="Contoh: Admin / Owner"
+            class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+          />
+        </div>
+
+        <div>
+          <label for="first-admin-pin" class="block text-xs font-semibold text-slate-700">
+            PIN Masuk (4-12 angka) <span class="text-red-600">*</span>
+          </label>
+          <input
+            id="first-admin-pin"
+            v-model="firstAdminPin"
+            type="password"
+            inputmode="numeric"
+            autocomplete="new-password"
+            placeholder="Contoh: 123456"
+            class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-center text-lg font-bold tracking-widest text-slate-900"
+          />
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button
+            type="submit"
+            :disabled="creatingFirstAdmin"
+            class="w-full rounded-lg bg-[#0f766e] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#0d655e] disabled:opacity-60"
+          >
+            {{ creatingFirstAdmin ? 'Membuat Akun Admin...' : 'Buat Akun Admin & Masuk (Enter)' }}
+          </button>
+        </div>
+      </form>
+    </BaseModal>
+
+    <BaseModal v-model="versionModalOpen" title="Info Versi Aplikasi" max-width="max-w-sm">
+      <div class="space-y-4">
+        <div
+          class="rounded-lg border p-3.5 text-sm"
+          :class="
+            versionHasUpdate
+              ? 'border-amber-200 bg-amber-50 text-amber-900'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+          "
+        >
+          <div class="font-bold">
+            {{
+              versionHasUpdate
+                ? `Versi Terbaru Tersedia${availableVersion ? ` (v${availableVersion})` : ''}!`
+                : 'Aplikasi Sudah Versi Terupdate'
+            }}
+          </div>
+          <p class="mt-1 text-xs">
+            {{
+              versionHasUpdate
+                ? `Versi saat ini v${appVersion}. Klik tombol di bawah untuk mengunduh dan memperbarui aplikasi.`
+                : `Anda sudah menggunakan versi terbaru (v${appVersion}).`
+            }}
+          </p>
+        </div>
+
+        <div class="flex justify-end gap-2">
+          <button
+            type="button"
+            class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            @click="versionModalOpen = false"
+          >
+            Tutup (Esc)
+          </button>
+          <button
+            v-if="versionHasUpdate"
+            type="button"
+            :disabled="updating"
+            class="rounded-lg bg-[#0f766e] px-4 py-2 text-xs font-bold text-white hover:bg-[#0d655e] disabled:opacity-60"
+            @click="handleApplyVersionUpdate"
+          >
+            {{ updating ? 'Memperbarui...' : 'Update Sekarang' }}
+          </button>
+        </div>
+      </div>
+    </BaseModal>
   </main>
 </template>
