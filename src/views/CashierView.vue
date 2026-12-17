@@ -920,6 +920,7 @@ function buildReceiptPayload(receipt: ReceiptData, isReprint = false): ReceiptPa
     storeName: outletStore.profile.name || 'Kasir Warung',
     storeAddress: outletStore.profile.address || '',
     storePhone: outletStore.profile.phone || '',
+    storeLogoUrl: outletStore.profile.logo_url || '',
     number: receipt.number,
     createdAt: receipt.createdAt,
     paymentMethodName: receipt.paymentMethodName || paymentMethodLabel(receipt.paymentMethodCode),

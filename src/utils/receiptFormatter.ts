@@ -14,6 +14,7 @@ export interface ReceiptPayload {
   storeName: string
   storeAddress?: string
   storePhone?: string
+  storeLogoUrl?: string
   number: string
   createdAt: string | Date
   paymentMethodName?: string
@@ -166,9 +167,13 @@ export function formatReceiptText(
     }
   }
 
+  const payLabel = receipt.paymentMethodName?.trim()
+    ? `BAYAR (${receipt.paymentMethodName.trim()})`
+    : 'BAYAR'
+
   lines.push(divider)
   lines.push(formatColumns('TOTAL', `Rp ${formatNumberId(receipt.total)}`, width))
-  lines.push(formatColumns('BAYAR', `Rp ${formatNumberId(receipt.paid)}`, width))
+  lines.push(formatColumns(payLabel, `Rp ${formatNumberId(receipt.paid)}`, width))
   lines.push(formatColumns('KEMBALI', `Rp ${formatNumberId(receipt.change)}`, width))
   lines.push(divider)
   lines.push(centerLine('Terima kasih telah berbelanja', width))
@@ -177,25 +182,174 @@ export function formatReceiptText(
   return paddedLines.join('\r\n') + '\r\n'
 }
 
-export function buildRawReceiptBytes(
+function appendAsciiText(bytes: number[], text: string) {
+  for (let i = 0; i < text.length; i++) {
+    bytes.push(text.charCodeAt(i) & 0x7f)
+  }
+}
+
+function buildTextSectionBytes(
   receipt: ReceiptPayload,
   settings: PrinterSettings
 ): number[] {
   const text = formatReceiptText(receipt, settings.charsPerLine, settings.marginChars)
   const blankCount = Math.max(0, Math.min(20, Math.round(settings.trailingBlankLines)))
   const trailing = '\r\n'.repeat(blankCount)
+  const bytes: number[] = []
 
+  if (settings.printerType !== 'escpos') {
+    appendAsciiText(bytes, text + trailing)
+    return bytes
+  }
+
+  const totalCols = Math.max(16, Math.min(120, Math.round(settings.charsPerLine)))
+  const margin = Math.max(0, Math.min(6, Math.round(settings.marginChars)))
+  const width = Math.max(12, totalCols - margin * 2)
+  const rawLines = text.split('\r\n')
+
+  for (const line of rawLines) {
+    const trimmed = line.trim()
+    const isTotalLine = trimmed.startsWith('TOTAL ')
+    if (isTotalLine) {
+      // Bold ON (ESC E 1) + ukuran lebih besar: 2x lebar+tinggi jika muat, atau 2x tinggi
+      const useDoubleBoth = trimmed.length <= Math.floor(width / 2)
+      bytes.push(0x1b, 0x45, 0x01)
+      bytes.push(0x1d, 0x21, useDoubleBoth ? 0x11 : 0x01)
+      appendAsciiText(bytes, (useDoubleBoth ? trimmed : line) + '\r\n')
+      // Reset ukuran & bold normal
+      bytes.push(0x1d, 0x21, 0x00)
+      bytes.push(0x1b, 0x45, 0x00)
+    } else {
+      appendAsciiText(bytes, line + '\r\n')
+    }
+  }
+
+  appendAsciiText(bytes, trailing)
+  return bytes
+}
+
+/**
+ * Mengonversi gambar logo outlet menjadi byte raster ESC/POS (GS v 0),
+ * disesuaikan dengan lebar kertas (58mm vs 80mm).
+ */
+async function buildEscPosLogoBytes(logoUrl: string, charsPerLine: number): Promise<number[]> {
+  if (typeof document === 'undefined' || !logoUrl.trim()) return []
+  const maxWidthPx = charsPerLine <= 34 ? 192 : 280
+  const maxHeightPx = charsPerLine <= 34 ? 88 : 112
+
+  const img = await new Promise<HTMLImageElement | null>((resolve) => {
+    const el = new Image()
+    el.crossOrigin = 'anonymous'
+    const timer = setTimeout(() => resolve(null), 1500)
+    el.onload = () => {
+      clearTimeout(timer)
+      resolve(el)
+    }
+    el.onerror = () => {
+      clearTimeout(timer)
+      resolve(null)
+    }
+    el.src = logoUrl
+  })
+
+  if (!img || !img.naturalWidth || !img.naturalHeight) return []
+
+  const scale = Math.min(maxWidthPx / img.naturalWidth, maxHeightPx / img.naturalHeight, 1)
+  const w = Math.max(8, Math.round(img.naturalWidth * scale))
+  const h = Math.max(8, Math.round(img.naturalHeight * scale))
+  const alignedW = Math.ceil(w / 8) * 8
+
+  const canvas = document.createElement('canvas')
+  canvas.width = alignedW
+  canvas.height = h
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return []
+
+  // Latar putih untuk gambar transparan (PNG)
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, alignedW, h)
+  const offsetX = Math.floor((alignedW - w) / 2)
+  ctx.drawImage(img, offsetX, 0, w, h)
+
+  const imgData = ctx.getImageData(0, 0, alignedW, h).data
+  const bytesPerRow = alignedW / 8
+  const raster: number[] = []
+
+  // Center align (ESC a 1)
+  raster.push(0x1b, 0x61, 0x01)
+  // GS v 0 m xL xH yL yH
+  raster.push(
+    0x1d,
+    0x76,
+    0x30,
+    0x00,
+    bytesPerRow & 0xff,
+    (bytesPerRow >> 8) & 0xff,
+    h & 0xff,
+    (h >> 8) & 0xff
+  )
+
+  for (let y = 0; y < h; y++) {
+    for (let bx = 0; bx < bytesPerRow; bx++) {
+      let byte = 0
+      for (let bit = 0; bit < 8; bit++) {
+        const x = bx * 8 + bit
+        const idx = (y * alignedW + x) * 4
+        const r = imgData[idx]
+        const g = imgData[idx + 1]
+        const b = imgData[idx + 2]
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b
+        if (lum < 150) {
+          byte |= 1 << (7 - bit)
+        }
+      }
+      raster.push(byte)
+    }
+  }
+
+  // Kembali ke left align (ESC a 0) + 1 baris spasi
+  raster.push(0x1b, 0x61, 0x00, 0x0a)
+  return raster
+}
+
+export function buildRawReceiptBytes(
+  receipt: ReceiptPayload,
+  settings: PrinterSettings
+): number[] {
   const bytes: number[] = []
   // ESC @ (Reset / Initialize printer — berlaku di ESC/POS & ESC/P)
   bytes.push(0x1b, 0x40)
-
-  const body = text + trailing
-  for (let i = 0; i < body.length; i++) {
-    bytes.push(body.charCodeAt(i) & 0x7f)
-  }
+  bytes.push(...buildTextSectionBytes(receipt, settings))
 
   if (settings.printerType === 'escpos' && settings.autoCut) {
     // GS V 66 0 (Feed & Partial Cut)
+    bytes.push(0x1d, 0x56, 0x42, 0x00)
+  }
+
+  return bytes
+}
+
+export async function buildRawReceiptBytesWithLogo(
+  receipt: ReceiptPayload,
+  settings: PrinterSettings
+): Promise<number[]> {
+  const bytes: number[] = []
+  bytes.push(0x1b, 0x40)
+
+  if (settings.printerType === 'escpos' && receipt.storeLogoUrl?.trim()) {
+    try {
+      const logoBytes = await buildEscPosLogoBytes(receipt.storeLogoUrl, settings.charsPerLine)
+      if (logoBytes.length > 0) {
+        bytes.push(...logoBytes)
+      }
+    } catch {
+      // Lanjutkan cetak teks tanpa logo jika gagal memproses gambar
+    }
+  }
+
+  bytes.push(...buildTextSectionBytes(receipt, settings))
+
+  if (settings.printerType === 'escpos' && settings.autoCut) {
     bytes.push(0x1d, 0x56, 0x42, 0x00)
   }
 

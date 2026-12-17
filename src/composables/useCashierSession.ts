@@ -211,13 +211,14 @@ export interface CheckoutCartItem {
 
 export function buildQuickReceiptPayload(
   receipt: ReceiptData,
-  storeProfile: { name?: string; address?: string; phone?: string },
+  storeProfile: { name?: string; address?: string; phone?: string; logo_url?: string },
   isReprint = false
 ): ReceiptPayload {
   return {
     storeName: storeProfile.name || 'Kasir Warung',
     storeAddress: storeProfile.address || '',
     storePhone: storeProfile.phone || '',
+    storeLogoUrl: storeProfile.logo_url || '',
     number: receipt.number,
     createdAt: receipt.createdAt,
     paymentMethodName: receipt.paymentMethodName || 'Tunai',

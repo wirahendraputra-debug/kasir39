@@ -88,7 +88,7 @@ function handlePrint() {
             v-if="outletStore.profile.logo_url"
             :src="outletStore.profile.logo_url"
             alt="Logo"
-            class="mx-auto mb-1 h-10 w-10 object-contain"
+            class="mx-auto mb-1 max-h-12 max-w-[65%] object-contain"
           />
           <div class="text-xs font-bold uppercase">{{ outletStore.profile.name }}</div>
           <div v-if="outletStore.profile.address" class="text-[10px]">
@@ -134,12 +134,12 @@ function handlePrint() {
             <span>TUKAR POIN ({{ receipt.pointsRedeemed }})</span>
             <span>-{{ formatNumber(receipt.pointsDiscountAmount) }}</span>
           </div>
-          <div class="flex justify-between font-bold">
+          <div class="my-0.5 flex justify-between text-sm font-extrabold">
             <span>TOTAL</span>
             <span>{{ formatNumber(receipt.total) }}</span>
           </div>
           <div class="flex justify-between">
-            <span>BAYAR</span>
+            <span>BAYAR ({{ paymentMethodLabel(receipt.paymentMethodCode, receipt.paymentMethodName) }})</span>
             <span>{{ formatNumber(receipt.paid) }}</span>
           </div>
           <div class="flex justify-between">
@@ -247,12 +247,12 @@ function handlePrint() {
             <span>TUKAR POIN ({{ receipt.pointsRedeemed }})</span>
             <span>-{{ formatNumber(receipt.pointsDiscountAmount) }}</span>
           </div>
-          <div style="display: flex; justify-content: space-between; font-weight: bold">
+          <div style="display: flex; justify-content: space-between; font-size: 14px; font-weight: 800; margin: 2px 0">
             <span>TOTAL</span>
             <span>{{ formatNumber(receipt.total) }}</span>
           </div>
           <div style="display: flex; justify-content: space-between">
-            <span>BAYAR</span>
+            <span>BAYAR ({{ paymentMethodLabel(receipt.paymentMethodCode, receipt.paymentMethodName) }})</span>
             <span>{{ formatNumber(receipt.paid) }}</span>
           </div>
           <div style="display: flex; justify-content: space-between">

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { loadPrinterSettings } from './printerSettings'
-import { buildRawReceiptBytes, type ReceiptPayload } from './receiptFormatter'
+import { buildRawReceiptBytesWithLogo, type ReceiptPayload } from './receiptFormatter'
 
 export function isTauriRuntime(): boolean {
   if (typeof window === 'undefined') return false
@@ -27,7 +27,7 @@ export async function printReceiptSilent(receipt: ReceiptPayload): Promise<void>
   if (!settings.printerName.trim()) {
     throw new Error('Printer belum dipilih. Atur di menu Pengaturan Printer.')
   }
-  const bytes = buildRawReceiptBytes(receipt, settings)
+  const bytes = await buildRawReceiptBytesWithLogo(receipt, settings)
   await printRawBytes(settings.printerName, bytes)
 }
 
