@@ -107,6 +107,43 @@ function clearQtyBuffer() {
 
 // Keranjang
 const cart = ref<QuickCartItem[]>([])
+const mobileCartOpen = ref(false)
+
+// Gesture swipe kiri/kanan di mobile untuk pindah antara Katalog & Keranjang
+let touchStartX = 0
+let touchStartY = 0
+let touchStartedInCategoryTabs = false
+
+function handleQuickTouchStart(event: TouchEvent) {
+  if (event.touches.length !== 1) return
+  const target = event.target as HTMLElement | null
+  touchStartedInCategoryTabs = Boolean(target?.closest('[data-category-tabs]'))
+  touchStartX = event.touches[0].clientX
+  touchStartY = event.touches[0].clientY
+}
+
+function handleQuickTouchEnd(event: TouchEvent) {
+  if (touchStartedInCategoryTabs || event.changedTouches.length !== 1) return
+  if (typeof window !== 'undefined' && window.innerWidth >= 1024) return
+  const dx = event.changedTouches[0].clientX - touchStartX
+  const dy = event.changedTouches[0].clientY - touchStartY
+  if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.4) return
+  if (dx < 0 && !mobileCartOpen.value) {
+    mobileCartOpen.value = true
+  } else if (dx > 0 && mobileCartOpen.value) {
+    mobileCartOpen.value = false
+  }
+}
+
+const cartQtyByProductId = computed(() => {
+  const map = new Map<string, number>()
+  for (const item of cart.value) {
+    if (item.productId) {
+      map.set(item.productId, Number(((map.get(item.productId) ?? 0) + item.qty).toFixed(2)))
+    }
+  }
+  return map
+})
 
 // Modal edit item keranjang (qty, diskon, catatan)
 const editModalOpen = ref(false)
@@ -463,6 +500,7 @@ async function saveCurrentCartToHold() {
   heldOrders.value = [entry, ...heldOrders.value]
   await persistHeldOrders()
   cart.value = []
+  mobileCartOpen.value = false
   holdLabelInput.value = ''
   holdModalOpen.value = false
   showToast(`Pesanan "${label}" disimpan ke List Order.`, 'success')
@@ -1014,13 +1052,21 @@ onUnmounted(() => {
     </div>
   </section>
 
-  <!-- Tampilan Utama Kasir Cepat (1366x768 friendly) -->
-  <section v-else class="grid h-full min-h-0 grid-cols-12 gap-3 overflow-hidden">
+  <!-- Tampilan Utama Kasir Cepat (Desktop 2-kolom + Portrait Moka/Majoo style) -->
+  <section
+    v-else
+    class="flex h-full min-h-0 flex-col gap-2.5 overflow-hidden lg:grid lg:grid-cols-12 lg:gap-3"
+    @touchstart.passive="handleQuickTouchStart"
+    @touchend.passive="handleQuickTouchEnd"
+  >
     <!-- Kiri: Pencarian, Tab Kategori, dan Grid Produk -->
-    <div class="col-span-7 flex min-h-0 flex-col gap-2.5 overflow-hidden">
-      <!-- Bar Pencarian + Indikator Qty Cepat -->
-      <div class="flex shrink-0 items-center gap-2">
-        <div class="relative flex-1">
+    <div
+      class="min-h-0 flex-1 flex-col gap-2.5 overflow-hidden lg:col-span-7"
+      :class="mobileCartOpen ? 'hidden lg:flex' : 'flex'"
+    >
+      <!-- Bar Pencarian + Tombol Scan/Refresh -->
+      <div class="flex shrink-0 flex-wrap items-center gap-2">
+        <div class="relative min-w-[200px] flex-1">
           <input
             ref="searchInput"
             v-model="searchQuery"
@@ -1072,10 +1118,23 @@ onUnmounted(() => {
         >
           {{ loadingCatalog ? 'Memuat...' : 'Refresh' }}
         </button>
+        <button
+          type="button"
+          class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 lg:hidden"
+          @click="openHoldModal"
+        >
+          <span>Order</span>
+          <span
+            v-if="heldOrders.length > 0"
+            class="rounded-full bg-teal-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white"
+          >
+            {{ heldOrders.length }}
+          </span>
+        </button>
       </div>
 
       <!-- Tab Kategori & Favorit -->
-      <div class="flex shrink-0 items-center gap-1.5 overflow-x-auto pb-0.5">
+      <div data-category-tabs class="flex shrink-0 items-center gap-1.5 overflow-x-auto pb-0.5">
         <button
           type="button"
           class="shrink-0 rounded-lg px-3.5 py-2 text-xs font-semibold transition"
@@ -1117,7 +1176,7 @@ onUnmounted(() => {
       </div>
 
       <!-- Grid Tombol Produk Besar -->
-      <div class="min-h-0 flex-1 overflow-y-auto pr-1">
+      <div class="min-h-0 flex-1 overflow-y-auto pb-28 pr-1 lg:pb-0">
         <div
           v-if="filteredProducts.length === 0"
           class="flex h-40 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white text-xs text-slate-500"
@@ -1148,6 +1207,12 @@ onUnmounted(() => {
                 {{ getInitials(prod.name) }}
               </div>
               <span
+                v-if="cartQtyByProductId.get(prod.id)"
+                class="absolute left-2 top-2 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white shadow-sm"
+              >
+                {{ cartQtyByProductId.get(prod.id) }}x
+              </span>
+              <span
                 v-if="prod.product_type === 'service' || prod.is_service"
                 class="absolute right-2 top-2 rounded-md bg-sky-600/90 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-sm"
               >
@@ -1175,16 +1240,69 @@ onUnmounted(() => {
           </button>
         </div>
       </div>
+
+      <!-- Floating Bottom Cart Bar (Portrait / Mobile Moka-style) -->
+      <div class="fixed inset-x-3 bottom-7 z-30 flex items-center justify-between gap-2 rounded-2xl border border-teal-200/90 bg-white/95 px-3.5 py-2.5 shadow-xl backdrop-blur lg:hidden">
+        <button
+          type="button"
+          class="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+          @click="mobileCartOpen = true"
+        >
+          <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700">
+            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+            </svg>
+          </span>
+          <div class="min-w-0">
+            <div class="text-[11px] font-medium text-slate-500">
+              {{ totalItemsCount }} item di keranjang
+            </div>
+            <div class="truncate text-base font-extrabold text-emerald-700">
+              {{ formatCurrency(totalBelanja) }}
+            </div>
+          </div>
+        </button>
+
+        <div class="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            class="rounded-lg border border-teal-600 bg-teal-50 px-3 py-2 text-xs font-bold text-teal-900 hover:bg-teal-100"
+            @click="mobileCartOpen = true"
+          >
+            Keranjang
+          </button>
+          <button
+            type="button"
+            :disabled="cart.length === 0"
+            class="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+            @click="openPayModal"
+          >
+            Bayar
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- Kanan: Keranjang & Aksi -->
-    <div class="col-span-5 flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-      <div class="flex shrink-0 items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5">
-        <div>
-          <h2 class="text-sm font-bold text-slate-900">Keranjang</h2>
-          <p class="text-[11px] text-slate-500">
-            {{ totalItemsCount }} item · Klik item untuk ubah diskon/catatan
-          </p>
+    <div
+      class="min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm lg:col-span-5"
+      :class="mobileCartOpen ? 'flex' : 'hidden lg:flex'"
+    >
+      <div class="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3.5 py-2.5 sm:px-4">
+        <div class="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            class="shrink-0 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 lg:hidden"
+            @click="mobileCartOpen = false"
+          >
+            ← Produk
+          </button>
+          <div class="min-w-0">
+            <h2 class="text-sm font-bold text-slate-900">Keranjang</h2>
+            <p class="truncate text-[11px] text-slate-500">
+              {{ totalItemsCount }} item · Klik item untuk diskon/catatan
+            </p>
+          </div>
         </div>
         <div class="flex items-center gap-1.5">
           <button

@@ -260,6 +260,8 @@ const customerModalOpen = ref(false)
 const customerSearchQuery = ref('')
 const customerSearchInput = ref<HTMLInputElement | null>(null)
 const customerHighlightIndex = ref(0)
+const memberPromptModalOpen = ref(false)
+const memberPromptGeneralBtn = ref<HTMLButtonElement | null>(null)
 
 async function loadCustomersAndMembershipSettings() {
   try {
@@ -342,6 +344,48 @@ watch(filteredCustomers, () => {
   customerHighlightIndex.value = 0
 })
 
+function openMemberPromptIfReady() {
+  if (
+    activeSession.value &&
+    !isStaleSession.value &&
+    cart.value.length === 0 &&
+    !selectedCustomer.value &&
+    !payModalOpen.value &&
+    !receiptModalOpen.value &&
+    !customerModalOpen.value
+  ) {
+    memberPromptModalOpen.value = true
+    nextTick(() => {
+      memberPromptGeneralBtn.value?.focus()
+    })
+  }
+}
+
+function chooseGeneralCustomer() {
+  selectedCustomer.value = null
+  pointsToRedeemInput.value = 0
+  memberPromptModalOpen.value = false
+  nextTick(() => {
+    focusScanInput()
+  })
+}
+
+function chooseMemberFromPrompt() {
+  memberPromptModalOpen.value = false
+  openCustomerModal()
+}
+
+function handleMemberPromptKeyDown(event: KeyboardEvent) {
+  const k = event.key.toLowerCase()
+  if (k === 'm' || k === 'y' || k === '2') {
+    event.preventDefault()
+    chooseMemberFromPrompt()
+  } else if (k === 't' || k === 'n' || k === '1') {
+    event.preventDefault()
+    chooseGeneralCustomer()
+  }
+}
+
 function openCustomerModal() {
   customerSearchQuery.value = ''
   customerHighlightIndex.value = 0
@@ -398,7 +442,8 @@ const isAnyModalOpen = computed(
     saleDetailModalOpen.value ||
     adminPinModalOpen.value ||
     nameSearchModalOpen.value ||
-    customerModalOpen.value
+    customerModalOpen.value ||
+    memberPromptModalOpen.value
 )
 
 const isStaleSession = computed(
@@ -566,6 +611,7 @@ async function fetchActiveSession() {
       await setMetaValue(ACTIVE_SESSION_META_KEY, activeSession.value)
       await fetchSessionSalesTotal()
       await focusScanInput()
+      openMemberPromptIfReady()
     } else {
       await setMetaValue(ACTIVE_SESSION_META_KEY, null)
       activeSession.value = null
@@ -580,6 +626,7 @@ async function fetchActiveSession() {
     if (cached) {
       activeSession.value = cached
       await focusScanInput()
+      openMemberPromptIfReady()
       return
     }
     openError.value = 'Gagal terhubung ke server. Periksa koneksi internet Anda.'
@@ -619,6 +666,7 @@ async function handleOpenCashier() {
       await setMetaValue(ACTIVE_SESSION_META_KEY, localSession)
       sessionSalesTotal.value = 0
       await focusScanInput()
+      openMemberPromptIfReady()
       return
     }
 
@@ -646,6 +694,7 @@ async function handleOpenCashier() {
     await setMetaValue(ACTIVE_SESSION_META_KEY, plainSession)
     sessionSalesTotal.value = 0
     await focusScanInput()
+    openMemberPromptIfReady()
   } catch {
     openError.value = 'Gagal terhubung ke server. Periksa koneksi internet Anda.'
   } finally {
@@ -1691,6 +1740,7 @@ async function saveOfflinePendingSale(paid: number) {
   await nextTick()
   if (tauriDesktop && lastSaleReceipt.value) {
     await trySilentPrintReceipt(lastSaleReceipt.value, false)
+    openMemberPromptIfReady()
   } else {
     receiptModalOpen.value = true
   }
@@ -1840,6 +1890,7 @@ async function submitPayment() {
     await nextTick()
     if (tauriDesktop && lastSaleReceipt.value) {
       await trySilentPrintReceipt(lastSaleReceipt.value, false)
+      openMemberPromptIfReady()
     } else {
       receiptModalOpen.value = true
     }
@@ -1866,6 +1917,15 @@ watch(deleteModalOpen, (open) => {
 watch(receiptModalOpen, (open) => {
   if (!open) {
     focusScanInput()
+    openMemberPromptIfReady()
+  }
+})
+
+watch(memberPromptModalOpen, (open) => {
+  if (!open && !customerModalOpen.value) {
+    nextTick(() => {
+      focusScanInput()
+    })
   }
 })
 
@@ -3228,6 +3288,35 @@ onUnmounted(() => {
           </button>
         </div>
       </form>
+    </BaseModal>
+
+    <BaseModal v-model="memberPromptModalOpen" title="Mulai Transaksi Baru" max-width="max-w-sm">
+      <div class="space-y-4" @keydown="handleMemberPromptKeyDown">
+        <p class="text-sm text-slate-700">
+          Apakah pembeli memiliki <strong>Member</strong> / terdaftar sebagai pelanggan?
+        </p>
+        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <button
+            ref="memberPromptGeneralBtn"
+            type="button"
+            data-autofocus
+            class="rounded-lg border border-slate-300 bg-white px-4 py-3 text-xs font-bold text-slate-800 hover:bg-slate-100 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+            @click="chooseGeneralCustomer"
+          >
+            [1] Tidak / Umum (Enter)
+          </button>
+          <button
+            type="button"
+            class="rounded-lg bg-teal-700 px-4 py-3 text-xs font-bold text-white shadow-sm hover:bg-teal-800 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+            @click="chooseMemberFromPrompt"
+          >
+            [2] Ya, Pilih Member (M)
+          </button>
+        </div>
+        <p class="text-[11px] text-slate-500">
+          Tekan <strong>Enter / 1 / T</strong> untuk Pembeli Umum, atau <strong>2 / M</strong> untuk memilih Member.
+        </p>
+      </div>
     </BaseModal>
 
     <BaseModal v-model="customerModalOpen" title="Pilih Pelanggan / Member (Alt+P)">

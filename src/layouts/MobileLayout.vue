@@ -24,6 +24,7 @@ const pageTitle = computed(() => {
 })
 
 const isCashierBlockedOnMobile = computed(() => route.path === '/')
+const isQuickCashier = computed(() => route.path === '/kasir-cepat')
 
 function goBack() {
   if (window.history.length > 1) {
@@ -59,7 +60,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="mobile-shell mobile-viewport-height flex flex-col bg-[#f0fdfa] text-slate-900">
+  <div
+    class="mobile-shell flex flex-col bg-[#f0fdfa] text-slate-900"
+    :class="isQuickCashier ? 'h-screen h-[100dvh] overflow-hidden' : 'mobile-viewport-height'"
+  >
     <!-- Top Bar -->
     <header class="safe-area-top sticky top-0 z-30 border-b border-teal-900 bg-[#0a4c42] text-white shadow-sm">
       <div class="flex h-14 items-center justify-between gap-2 px-3">
@@ -98,7 +102,13 @@ onUnmounted(() => {
     </header>
 
     <!-- Main Content -->
-    <main class="flex-1 overflow-y-auto px-3 py-4 pb-24">
+    <main
+      :class="
+        isQuickCashier
+          ? 'safe-area-bottom flex min-h-0 flex-1 flex-col overflow-hidden p-2.5'
+          : 'flex-1 overflow-y-auto px-3 py-4 pb-24'
+      "
+    >
       <div
         v-if="isCashierBlockedOnMobile"
         class="mx-auto mt-8 max-w-sm rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm"
@@ -123,8 +133,11 @@ onUnmounted(() => {
       <slot v-else />
     </main>
 
-    <!-- Bottom Navigation (5 items) -->
-    <nav class="safe-area-bottom fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white shadow-lg">
+    <!-- Bottom Navigation (5 items, disembunyikan saat Kasir Cepat) -->
+    <nav
+      v-if="!isQuickCashier"
+      class="safe-area-bottom fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white shadow-lg"
+    >
       <div class="grid grid-cols-5">
         <RouterLink
           v-for="tab in BOTTOM_TABS"
